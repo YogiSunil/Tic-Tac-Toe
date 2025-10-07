@@ -65,7 +65,14 @@ io.on('connection', (socket) => {
     id: socket.id,
     name: `Player${socket.id.substring(0, 4)}`,
     status: 'connected',
-    roomId: null
+    roomId: null,
+    lastActivity: new Date()
+  });
+
+  // Send initial connection data
+  socket.emit('connected', {
+    playerId: socket.id,
+    playerName: `Player${socket.id.substring(0, 4)}`
   });
 
   // Handle matchmaking
@@ -117,6 +124,7 @@ io.on('connection', (socket) => {
   });
 
   // Handle room list request
+  // Handle room list request
   socket.on('getRooms', () => {
     const rooms = Array.from(activeGames.entries()).map(([roomId, game]) => {
       const player1Name = connectedUsers.get(game.player1)?.name || 'Unknown';
@@ -132,6 +140,41 @@ io.on('connection', (socket) => {
     });
     
     socket.emit('roomsUpdate', rooms);
+  });
+
+  // Handle ping for connection health
+  socket.on('ping', () => {
+    const user = connectedUsers.get(socket.id);
+    if (user) {
+      user.lastActivity = new Date();
+    }
+    socket.emit('pong');
+  });
+
+  // Handle reconnection to existing game
+  socket.on('reconnectToGame', (data) => {
+    const { roomId } = data;
+    const game = activeGames.get(roomId);
+    
+    if (!game) {
+      socket.emit('reconnectError', 'Game not found');
+      return;
+    }
+
+    if (game.player1 === socket.id || game.player2 === socket.id) {
+      // Rejoin the game room
+      socket.join(roomId);
+      const user = connectedUsers.get(socket.id);
+      if (user) {
+        user.roomId = roomId;
+      }
+      
+      // Send current game state
+      sendGameUpdate(roomId);
+      socket.emit('reconnectSuccess', 'Reconnected to game');
+    } else {
+      socket.emit('reconnectError', 'Not a player in this game');
+    }
   });
 
   // Handle chat messages

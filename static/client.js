@@ -41,6 +41,18 @@ class TicTacToeClient {
         this.socket.on('disconnect', () => {
             console.log('Disconnected from server');
             this.updateConnectionStatus('disconnected', 'Disconnected');
+            this.showNotification('Connection lost! Trying to reconnect...', 'error');
+        });
+
+        this.socket.on('reconnect', () => {
+            console.log('Reconnected to server');
+            this.updateConnectionStatus('connected', 'Reconnected');
+            this.showNotification('Reconnected successfully!', 'success');
+            
+            // Try to rejoin game if we were in one
+            if (this.gameState.roomId && this.gameState.gameStatus === 'playing') {
+                this.socket.emit('reconnectToGame', { roomId: this.gameState.roomId });
+            }
         });
 
         // Game events
@@ -70,6 +82,28 @@ class TicTacToeClient {
         this.socket.on('queueJoined', (data) => {
             this.showNotification('Searching for opponent...', 'info');
         });
+
+        // Connection events
+        this.socket.on('connected', (data) => {
+            console.log('Connected with player ID:', data.playerId);
+            this.playerId = data.playerId;
+            this.playerName = data.playerName;
+        });
+
+        this.socket.on('reconnectSuccess', (message) => {
+            this.showNotification('Reconnected to game!', 'success');
+        });
+
+        this.socket.on('reconnectError', (message) => {
+            this.showNotification('Reconnection failed: ' + message, 'error');
+        });
+
+        // Keep-alive ping
+        setInterval(() => {
+            if (this.socket.connected) {
+                this.socket.emit('ping');
+            }
+        }, 30000); // Every 30 seconds
 
         this.socket.on('error', (error) => {
             console.error('Socket error:', error);
