@@ -25,6 +25,13 @@ class TicTacToeClient {
         this.spectateBtn = document.getElementById('spectate-btn');
         this.cells = document.querySelectorAll('.cell');
         
+        // Private room elements
+        this.createRoomBtn = document.getElementById('create-room-btn');
+        this.joinRoomBtn = document.getElementById('join-room-btn');
+        this.roomCodeInput = document.getElementById('room-code-input');
+        this.roomCodeDisplay = document.getElementById('room-code-display');
+        this.currentRoomCode = document.getElementById('current-room-code');
+        
         // Chat elements
         this.chatSection = document.getElementById('chat-section');
         this.chatMessages = document.getElementById('chat-messages');
@@ -73,6 +80,17 @@ class TicTacToeClient {
 
         this.socket.on('spectateError', (message) => {
             this.showNotification(message, 'error');
+        });
+
+        // Private room events
+        this.socket.on('privateRoomCreated', (data) => {
+            this.handlePrivateRoomCreated(data);
+        });
+
+        this.socket.on('joinPrivateRoomError', (message) => {
+            this.showNotification('Join room error: ' + message, 'error');
+            this.joinRoomBtn.disabled = false;
+            this.joinRoomBtn.textContent = 'Join Room';
         });
 
         // Error handling
@@ -140,6 +158,26 @@ class TicTacToeClient {
                 this.sendChatMessage();
             }
         });
+
+        // Private room controls
+        this.createRoomBtn.addEventListener('click', () => {
+            this.createPrivateRoom();
+        });
+
+        this.joinRoomBtn.addEventListener('click', () => {
+            this.joinPrivateRoom();
+        });
+
+        this.roomCodeInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                this.joinPrivateRoom();
+            }
+        });
+
+        // Auto-uppercase room code input
+        this.roomCodeInput.addEventListener('input', (e) => {
+            e.target.value = e.target.value.toUpperCase();
+        });
     }
 
     updateConnectionStatus(status, text) {
@@ -173,9 +211,27 @@ class TicTacToeClient {
         this.gameState.gameStatus = 'spectating';
         this.gameState.roomId = data.roomId;
         this.gameState.isSpectator = true;
+        this.gameState.winner = data.winner;
+        this.gameState.winningLine = data.winningLine;
         
         this.renderBoard();
-        this.updatePlayerInfo(`👀 Spectating: ${data.player1} vs ${data.player2} (${data.currentTurn}'s turn)`);
+        
+        let spectatorInfo = `👀 Spectating: ${data.player1} vs ${data.player2}`;
+        if (data.winner) {
+            if (data.winner === 'DRAW') {
+                spectatorInfo += ' - Game ended in a draw!';
+            } else {
+                spectatorInfo += ` - ${data.winner} wins!`;
+            }
+        } else {
+            spectatorInfo += ` (${data.currentTurn}'s turn)`;
+        }
+        
+        if (data.isPrivate) {
+            spectatorInfo += ` 🔐 Private Room: ${data.roomCode}`;
+        }
+        
+        this.updatePlayerInfo(spectatorInfo);
         this.playNowBtn.disabled = false;
         this.playNowBtn.textContent = 'Stop Spectating';
         this.spectateBtn.disabled = true;
@@ -203,10 +259,20 @@ class TicTacToeClient {
         this.gameState.mySymbol = data.mySymbol || this.gameState.mySymbol;
         this.gameState.gameStatus = data.gameStatus || this.gameState.gameStatus;
         this.gameState.roomId = data.roomId || this.gameState.roomId;
+        this.gameState.winner = data.winner;
+        this.gameState.winningLine = data.winningLine;
+        this.gameState.opponent = data.opponent;
+        this.gameState.isPrivate = data.isPrivate;
+        this.gameState.roomCode = data.roomCode;
 
         // Update UI
         this.renderBoard();
         this.updateGameUI();
+        
+        // Show room code if private
+        if (data.isPrivate && data.roomCode) {
+            this.showRoomCode(data.roomCode);
+        }
     }
 
     renderBoard() {
@@ -231,6 +297,11 @@ class TicTacToeClient {
                 cell.classList.add('disabled');
             }
         });
+        
+        // Highlight winning line if game is finished
+        if (this.gameState.winningLine && this.gameState.gameStatus === 'finished') {
+            this.highlightWinningLine(this.gameState.winningLine);
+        }
         
         // Store board for next comparison
         this.previousBoard = [...this.gameState.board];
@@ -392,6 +463,48 @@ class TicTacToeClient {
         return div.innerHTML;
     }
 
+    createPrivateRoom() {
+        console.log('Creating private room...');
+        this.socket.emit('createPrivateRoom');
+        this.createRoomBtn.disabled = true;
+        this.createRoomBtn.textContent = 'Creating...';
+    }
+
+    joinPrivateRoom() {
+        const roomCode = this.roomCodeInput.value.trim().toUpperCase();
+        if (!roomCode) {
+            this.showNotification('Please enter a room code', 'error');
+            return;
+        }
+
+        console.log('Joining private room:', roomCode);
+        this.socket.emit('joinPrivateRoom', { roomCode });
+        this.joinRoomBtn.disabled = true;
+        this.joinRoomBtn.textContent = 'Joining...';
+    }
+
+    handlePrivateRoomCreated(data) {
+        console.log('Private room created:', data);
+        this.showNotification(data.message, 'success');
+        this.showRoomCode(data.roomCode);
+        this.createRoomBtn.disabled = false;
+        this.createRoomBtn.textContent = 'Create Private Room';
+        
+        this.updatePlayerInfo('🔐 Private room created! Waiting for opponent...');
+        this.playNowBtn.disabled = true;
+        this.playNowBtn.textContent = 'Waiting for Player';
+    }
+
+    showRoomCode(roomCode) {
+        this.currentRoomCode.textContent = roomCode;
+        this.roomCodeDisplay.style.display = 'block';
+    }
+
+    hideRoomCode() {
+        this.roomCodeDisplay.style.display = 'none';
+        this.currentRoomCode.textContent = '';
+    }
+
     showHideChat(show) {
         this.chatSection.style.display = show ? 'block' : 'none';
     }
@@ -402,12 +515,25 @@ class TicTacToeClient {
             isMyTurn: false,
             mySymbol: null,
             gameStatus: 'waiting',
-            roomId: null
+            roomId: null,
+            winner: null,
+            winningLine: null,
+            isSpectator: false,
+            isPrivate: false,
+            roomCode: null
         };
         this.renderBoard();
         this.updateGameUI();
         this.showHideChat(false);
         this.chatMessages.innerHTML = '';
+        this.hideRoomCode();
+        
+        // Reset button states
+        this.createRoomBtn.disabled = false;
+        this.createRoomBtn.textContent = 'Create Private Room';
+        this.joinRoomBtn.disabled = false;
+        this.joinRoomBtn.textContent = 'Join Room';
+        this.roomCodeInput.value = '';
     }
 }
 

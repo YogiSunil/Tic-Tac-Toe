@@ -220,7 +220,22 @@ io.on('connection', (socket) => {
     handleChatMessage(socket.id, data);
   });
 
-  // Handle spectating
+  // Handle private room creation
+  socket.on('createPrivateRoom', () => {
+    handleCreatePrivateRoom(socket.id);
+  });
+
+  // Handle joining private room
+  socket.on('joinPrivateRoom', (data) => {
+    handleJoinPrivateRoom(socket.id, data.roomCode);
+  });
+
+  // Handle spectating specific room
+  socket.on('spectateRoom', (data) => {
+    handleSpectateRoom(socket.id, data.roomId);
+  });
+
+  // Handle spectating random game
   socket.on('spectateRandom', () => {
     handleSpectateRandom(socket.id);
   });
@@ -244,6 +259,145 @@ io.on('connection', (socket) => {
     connectedUsers.delete(socket.id);
   });
 });
+
+// Handle private room creation
+function handleCreatePrivateRoom(socketId) {
+  const user = connectedUsers.get(socketId);
+  if (!user) {
+    return;
+  }
+
+  // Check if already in a room
+  if (user.roomId) {
+    const socket = io.sockets.sockets.get(socketId);
+    socket.emit('error', { message: 'Already in a room' });
+    return;
+  }
+
+  const roomCode = generatePrivateRoomCode();
+  const gameData = {
+    roomId: roomCode,
+    roomCode: roomCode,
+    player1: socketId,
+    player2: null,
+    board: Array(9).fill(null),
+    currentTurn: null,
+    status: 'waiting',
+    isPrivate: true,
+    createdAt: new Date()
+  };
+
+  activeGames.set(roomCode, gameData);
+  user.roomId = roomCode;
+  user.isHost = true;
+
+  const socket = io.sockets.sockets.get(socketId);
+  if (socket) {
+    socket.join(roomCode);
+    socket.emit('privateRoomCreated', {
+      roomCode: roomCode,
+      message: 'Private room created! Share this code with your friend.'
+    });
+  }
+
+  console.log(`Private room created: ${roomCode} by ${socketId}`);
+}
+
+// Handle joining private room
+function handleJoinPrivateRoom(socketId, roomCode) {
+  const user = connectedUsers.get(socketId);
+  const socket = io.sockets.sockets.get(socketId);
+  
+  if (!user || !socket) {
+    return;
+  }
+
+  if (user.roomId) {
+    socket.emit('error', { message: 'Already in a room' });
+    return;
+  }
+
+  const game = activeGames.get(roomCode);
+  if (!game) {
+    socket.emit('joinPrivateRoomError', 'Room not found');
+    return;
+  }
+
+  if (!game.isPrivate) {
+    socket.emit('joinPrivateRoomError', 'Not a private room');
+    return;
+  }
+
+  if (game.status !== 'waiting') {
+    socket.emit('joinPrivateRoomError', 'Room is not available');
+    return;
+  }
+
+  if (game.player2) {
+    socket.emit('joinPrivateRoomError', 'Room is full');
+    return;
+  }
+
+  // Join the private room
+  game.player2 = socketId;
+  game.currentTurn = game.player1; // Player 1 starts
+  game.status = 'playing';
+  
+  user.roomId = roomCode;
+  socket.join(roomCode);
+
+  // Update statistics
+  gameStats.totalGames++;
+  gameStats.activeGames++;
+
+  // Send game start to both players
+  sendGameUpdate(roomCode);
+
+  console.log(`Player ${socketId} joined private room ${roomCode}`);
+}
+
+// Generate private room code
+function generatePrivateRoomCode() {
+  return Math.random().toString(36).substring(2, 8).toUpperCase();
+}
+
+// Handle spectating specific room
+function handleSpectateRoom(socketId, roomId) {
+  const game = activeGames.get(roomId);
+  
+  if (!game) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('spectateError', 'Room not found');
+    }
+    return;
+  }
+
+  if (game.status !== 'playing') {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('spectateError', 'Game is not active');
+    }
+    return;
+  }
+
+  const socket = io.sockets.sockets.get(socketId);
+  if (socket) {
+    socket.join(roomId);
+    
+    // Update user data
+    const user = connectedUsers.get(socketId);
+    if (user) {
+      user.roomId = roomId;
+      user.isSpectator = true;
+    }
+
+    // Send current game state to spectator with enhanced info
+    sendSpectatorUpdate(socketId, roomId);
+
+    console.log(`Player ${socketId} is now spectating game ${roomId}`);
+  }
+}
 
 // Create a new game between two players
 function createGame(player1Id, player2Id) {
@@ -339,10 +493,12 @@ function handleMove(socketId, moveData) {
   gameStats.totalMoves++;
   
   // Check for win/draw
-  const winner = checkWinner(game.board);
-  if (winner) {
+  const gameResult = checkWinner(game.board);
+  if (gameResult) {
     game.status = 'finished';
-    game.winner = winner;
+    game.result = gameResult;
+    game.winner = gameResult.winner;
+    game.winningLine = gameResult.winningLine;
     game.finishedAt = new Date();
     gameStats.completedGames++;
     gameStats.activeGames--;
@@ -360,10 +516,13 @@ function handleMove(socketId, moveData) {
   sendGameUpdate(moveData.roomId);
 }
 
-// Send game state update to all players in room
+// Send game state update to all players and spectators in room
 function sendGameUpdate(roomId) {
   const game = activeGames.get(roomId);
   if (!game) return;
+  
+  const player1Name = connectedUsers.get(game.player1)?.name || 'Player 1';
+  const player2Name = game.player2 ? (connectedUsers.get(game.player2)?.name || 'Player 2') : 'Waiting...';
   
   // Send to player 1
   const player1Socket = io.sockets.sockets.get(game.player1);
@@ -374,22 +533,77 @@ function sendGameUpdate(roomId) {
       mySymbol: 'X',
       gameStatus: game.status,
       roomId: roomId,
-      winner: game.winner
+      winner: game.winner,
+      winningLine: game.winningLine,
+      opponent: player2Name,
+      isPrivate: game.isPrivate,
+      roomCode: game.roomCode
     });
   }
   
   // Send to player 2
-  const player2Socket = io.sockets.sockets.get(game.player2);
-  if (player2Socket) {
-    player2Socket.emit('gameUpdate', {
-      board: game.board,
-      isMyTurn: game.currentTurn === game.player2,
-      mySymbol: 'O',
-      gameStatus: game.status,
-      roomId: roomId,
-      winner: game.winner
-    });
+  if (game.player2) {
+    const player2Socket = io.sockets.sockets.get(game.player2);
+    if (player2Socket) {
+      player2Socket.emit('gameUpdate', {
+        board: game.board,
+        isMyTurn: game.currentTurn === game.player2,
+        mySymbol: 'O',
+        gameStatus: game.status,
+        roomId: roomId,
+        winner: game.winner,
+        winningLine: game.winningLine,
+        opponent: player1Name,
+        isPrivate: game.isPrivate,
+        roomCode: game.roomCode
+      });
+    }
   }
+  
+  // Send updates to all spectators in the room
+  sendSpectatorUpdatesInRoom(roomId);
+}
+
+// Send spectator-specific update
+function sendSpectatorUpdate(socketId, roomId) {
+  const game = activeGames.get(roomId);
+  const socket = io.sockets.sockets.get(socketId);
+  
+  if (!game || !socket) return;
+  
+  const player1Name = connectedUsers.get(game.player1)?.name || 'Player 1';
+  const player2Name = game.player2 ? (connectedUsers.get(game.player2)?.name || 'Player 2') : 'Waiting...';
+  const currentPlayerName = game.currentTurn === game.player1 ? player1Name : player2Name;
+  
+  socket.emit('spectateUpdate', {
+    board: game.board,
+    gameStatus: game.status,
+    roomId: roomId,
+    isSpectator: true,
+    player1: player1Name,
+    player2: player2Name,
+    currentTurn: currentPlayerName,
+    winner: game.winner,
+    winningLine: game.winningLine,
+    isPrivate: game.isPrivate,
+    roomCode: game.roomCode,
+    moves: game.board.filter(cell => cell !== null).length
+  });
+}
+
+// Send updates to all spectators in a room
+function sendSpectatorUpdatesInRoom(roomId) {
+  const room = io.sockets.adapter.rooms.get(roomId);
+  const game = activeGames.get(roomId);
+  
+  if (!room || !game) return;
+  
+  room.forEach(socketId => {
+    const user = connectedUsers.get(socketId);
+    if (user && user.isSpectator && socketId !== game.player1 && socketId !== game.player2) {
+      sendSpectatorUpdate(socketId, roomId);
+    }
+  });
 }
 
 // Handle game disconnection
@@ -562,18 +776,28 @@ function checkWinner(board) {
     [0, 4, 8], [2, 4, 6] // diagonals
   ];
   
+  // Check for winning lines
   for (let line of lines) {
     const [a, b, c] = line;
     if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-      return board[a];
+      return {
+        winner: board[a],
+        winningLine: [a, b, c],
+        type: 'win'
+      };
     }
   }
   
-  // Check for draw
+  // Check for draw (all cells filled, no winner)
   if (board.every(cell => cell !== null)) {
-    return 'DRAW';
+    return {
+      winner: 'DRAW',
+      winningLine: null,
+      type: 'draw'
+    };
   }
   
+  // Game continues
   return null;
 }
 

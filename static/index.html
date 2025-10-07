@@ -34,6 +34,21 @@
                     <button id="play-now-btn" class="btn primary">Play Now</button>
                     <button id="spectate-btn" class="btn secondary">Spectate Random</button>
                 </div>
+
+                <div class="private-room-section">
+                    <h3>🔐 Private Room</h3>
+                    <div class="private-controls">
+                        <button id="create-room-btn" class="btn secondary">Create Private Room</button>
+                        <div class="join-room-input">
+                            <input type="text" id="room-code-input" placeholder="Enter room code" maxlength="8">
+                            <button id="join-room-btn" class="btn secondary">Join Room</button>
+                        </div>
+                    </div>
+                    <div id="room-code-display" style="display: none;">
+                        <p>🎮 <strong>Room Code:</strong> <span id="current-room-code"></span></p>
+                        <p>Share this code with your friend!</p>
+                    </div>
+                </div>
             </div>
 
             <!-- Chat Section -->
