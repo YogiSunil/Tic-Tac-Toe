@@ -1,0 +1,13 @@
+{
+  "name": "tictactoe-socketio",
+  "version": "1.0.0",
+  "description": "Real-time Tic-Tac-Toe game with Socket.IO",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "nodemon app.js"
+  },
+  "keywords": ["tictactoe", "socketio", "game", "realtime"],
+  "author": "Your Name",
+  "license": "MIT"
+}
