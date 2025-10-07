@@ -53,6 +53,15 @@ class TicTacToeClient {
             this.addChatMessage(data.sender, data.message, data.isOwn);
         });
 
+        // Spectator events
+        this.socket.on('spectateUpdate', (data) => {
+            this.handleSpectateUpdate(data);
+        });
+
+        this.socket.on('spectateError', (message) => {
+            this.showNotification(message, 'error');
+        });
+
         this.socket.on('error', (error) => {
             console.error('Socket error:', error);
             this.showNotification('Error: ' + error.message, 'error');
@@ -109,6 +118,24 @@ class TicTacToeClient {
     spectateRandom() {
         console.log('Spectating random game...');
         this.socket.emit('spectateRandom');
+        this.spectateBtn.disabled = true;
+        this.spectateBtn.textContent = 'Finding game...';
+    }
+
+    handleSpectateUpdate(data) {
+        console.log('Spectating game:', data);
+        
+        this.gameState.board = data.board;
+        this.gameState.gameStatus = 'spectating';
+        this.gameState.roomId = data.roomId;
+        this.gameState.isSpectator = true;
+        
+        this.renderBoard();
+        this.updatePlayerInfo(`👀 Spectating: ${data.player1} vs ${data.player2} (${data.currentTurn}'s turn)`);
+        this.playNowBtn.disabled = false;
+        this.playNowBtn.textContent = 'Stop Spectating';
+        this.spectateBtn.disabled = true;
+        this.spectateBtn.textContent = 'Spectating...';
     }
 
     makeMove(index) {
@@ -159,6 +186,11 @@ class TicTacToeClient {
             this.updatePlayerInfo('Waiting for game...');
             this.playNowBtn.disabled = false;
             this.playNowBtn.textContent = 'Play Now';
+            this.spectateBtn.disabled = false;
+            this.spectateBtn.textContent = 'Spectate Random';
+        } else if (this.gameState.gameStatus === 'spectating') {
+            // Spectating mode - don't change UI, it's handled in handleSpectateUpdate
+            return;
         } else if (this.gameState.gameStatus === 'playing') {
             const turnInfo = this.gameState.isMyTurn ? 
                 `Your turn (${this.gameState.mySymbol})` : 

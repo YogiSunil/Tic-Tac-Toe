@@ -64,8 +64,7 @@ io.on('connection', (socket) => {
 
   // Handle spectating
   socket.on('spectateRandom', () => {
-    // TODO: Implement spectator functionality
-    console.log('Spectate request from:', socket.id);
+    handleSpectateRandom(socket.id);
   });
 
   // Handle disconnection
@@ -210,6 +209,52 @@ function handleGameDisconnection(socketId, roomId) {
   
   // Clean up game
   activeGames.delete(roomId);
+}
+
+// Handle spectate random request
+function handleSpectateRandom(socketId) {
+  // Find an active game to spectate
+  const activeGameIds = Array.from(activeGames.keys());
+  const playingGames = activeGameIds.filter(roomId => 
+    activeGames.get(roomId).status === 'playing'
+  );
+
+  if (playingGames.length === 0) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('spectateError', 'No active games to spectate');
+    }
+    return;
+  }
+
+  // Join a random active game as spectator
+  const randomGameId = playingGames[Math.floor(Math.random() * playingGames.length)];
+  const socket = io.sockets.sockets.get(socketId);
+  
+  if (socket) {
+    socket.join(randomGameId);
+    
+    // Update user data
+    const user = connectedUsers.get(socketId);
+    if (user) {
+      user.roomId = randomGameId;
+      user.isSpectator = true;
+    }
+
+    // Send current game state to spectator
+    const game = activeGames.get(randomGameId);
+    socket.emit('spectateUpdate', {
+      board: game.board,
+      gameStatus: game.status,
+      roomId: randomGameId,
+      isSpectator: true,
+      player1: connectedUsers.get(game.player1)?.name || 'Player 1',
+      player2: connectedUsers.get(game.player2)?.name || 'Player 2',
+      currentTurn: game.currentTurn === game.player1 ? 'Player 1' : 'Player 2'
+    });
+
+    console.log(`Player ${socketId} is now spectating game ${randomGameId}`);
+  }
 }
 
 // Handle chat messages
