@@ -150,6 +150,83 @@ header h1 {
     color: #ffc107;
 }
 
+/* Chat section */
+.chat-section {
+    margin-top: 30px;
+    background: #f8f9fa;
+    padding: 20px;
+    border-radius: 10px;
+    border: 1px solid #e9ecef;
+}
+
+.chat-section h3 {
+    margin-bottom: 15px;
+    color: #495057;
+    font-size: 1.2rem;
+}
+
+.chat-messages {
+    height: 200px;
+    overflow-y: auto;
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 15px;
+}
+
+.chat-message {
+    padding: 8px 0;
+    border-bottom: 1px solid #f1f3f4;
+}
+
+.chat-message:last-child {
+    border-bottom: none;
+}
+
+.chat-message .sender {
+    font-weight: bold;
+    color: #495057;
+    font-size: 0.9rem;
+}
+
+.chat-message .text {
+    margin-left: 10px;
+    color: #666;
+}
+
+.chat-message.own {
+    text-align: right;
+}
+
+.chat-message.own .sender {
+    color: #667eea;
+}
+
+.chat-input {
+    display: flex;
+    gap: 10px;
+}
+
+.chat-input input {
+    flex: 1;
+    padding: 10px;
+    border: 1px solid #ced4da;
+    border-radius: 6px;
+    font-size: 0.95rem;
+}
+
+.chat-input input:focus {
+    outline: none;
+    border-color: #667eea;
+    box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.2);
+}
+
+.chat-input .btn {
+    padding: 10px 15px;
+    font-size: 0.9rem;
+}
+
 /* Responsive design */
 @media (max-width: 480px) {
     .container {

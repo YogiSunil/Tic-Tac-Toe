@@ -23,6 +23,12 @@ class TicTacToeClient {
         this.playNowBtn = document.getElementById('play-now-btn');
         this.spectateBtn = document.getElementById('spectate-btn');
         this.cells = document.querySelectorAll('.cell');
+        
+        // Chat elements
+        this.chatSection = document.getElementById('chat-section');
+        this.chatMessages = document.getElementById('chat-messages');
+        this.chatInput = document.getElementById('chat-input');
+        this.sendChatBtn = document.getElementById('send-chat');
     }
 
     setupSocketListeners() {
@@ -37,9 +43,14 @@ class TicTacToeClient {
             this.updateConnectionStatus('disconnected', 'Disconnected');
         });
 
-        // Game events will be added later
+        // Game events
         this.socket.on('gameUpdate', (data) => {
             this.handleGameUpdate(data);
+        });
+
+        // Chat events
+        this.socket.on('chatMessage', (data) => {
+            this.addChatMessage(data.sender, data.message, data.isOwn);
         });
 
         this.socket.on('error', (error) => {
@@ -64,6 +75,17 @@ class TicTacToeClient {
             cell.addEventListener('click', () => {
                 this.makeMove(index);
             });
+        });
+
+        // Chat functionality
+        this.sendChatBtn.addEventListener('click', () => {
+            this.sendChatMessage();
+        });
+
+        this.chatInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                this.sendChatMessage();
+            }
         });
     }
 
@@ -144,6 +166,7 @@ class TicTacToeClient {
             this.updatePlayerInfo(turnInfo);
             this.playNowBtn.disabled = true;
             this.playNowBtn.textContent = 'In Game';
+            this.showHideChat(true);
         } else if (this.gameState.gameStatus === 'finished') {
             this.handleGameEnd();
         } else if (this.gameState.gameStatus === 'abandoned') {
@@ -184,6 +207,43 @@ class TicTacToeClient {
         // TODO: Implement proper notification UI
     }
 
+    sendChatMessage() {
+        const message = this.chatInput.value.trim();
+        if (!message || !this.gameState.roomId) {
+            return;
+        }
+
+        this.socket.emit('chatMessage', {
+            roomId: this.gameState.roomId,
+            message: message
+        });
+
+        this.chatInput.value = '';
+    }
+
+    addChatMessage(sender, message, isOwn = false) {
+        const messageElement = document.createElement('div');
+        messageElement.className = `chat-message ${isOwn ? 'own' : ''}`;
+        
+        messageElement.innerHTML = `
+            <span class="sender">${sender}:</span>
+            <span class="text">${this.escapeHtml(message)}</span>
+        `;
+
+        this.chatMessages.appendChild(messageElement);
+        this.chatMessages.scrollTop = this.chatMessages.scrollHeight;
+    }
+
+    escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    showHideChat(show) {
+        this.chatSection.style.display = show ? 'block' : 'none';
+    }
+
     resetGame() {
         this.gameState = {
             board: Array(9).fill(null),
@@ -194,6 +254,8 @@ class TicTacToeClient {
         };
         this.renderBoard();
         this.updateGameUI();
+        this.showHideChat(false);
+        this.chatMessages.innerHTML = '';
     }
 }
 

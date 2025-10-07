@@ -57,6 +57,11 @@ io.on('connection', (socket) => {
     handleMove(socket.id, data);
   });
 
+  // Handle chat messages
+  socket.on('chatMessage', (data) => {
+    handleChatMessage(socket.id, data);
+  });
+
   // Handle spectating
   socket.on('spectateRandom', () => {
     // TODO: Implement spectator functionality
@@ -205,6 +210,40 @@ function handleGameDisconnection(socketId, roomId) {
   
   // Clean up game
   activeGames.delete(roomId);
+}
+
+// Handle chat messages
+function handleChatMessage(socketId, data) {
+  const user = connectedUsers.get(socketId);
+  if (!user || !user.roomId || !data.message) {
+    return;
+  }
+
+  const game = activeGames.get(user.roomId);
+  if (!game || game.status !== 'playing') {
+    return;
+  }
+
+  // Broadcast message to all players in room
+  io.to(user.roomId).emit('chatMessage', {
+    sender: user.name,
+    message: data.message.substring(0, 100), // Limit message length
+    timestamp: new Date().toISOString(),
+    isOwn: false
+  });
+
+  // Send back to sender with isOwn: true
+  const senderSocket = io.sockets.sockets.get(socketId);
+  if (senderSocket) {
+    senderSocket.emit('chatMessage', {
+      sender: 'You',
+      message: data.message.substring(0, 100),
+      timestamp: new Date().toISOString(),
+      isOwn: true
+    });
+  }
+
+  console.log(`Chat message in ${user.roomId} from ${user.name}: ${data.message}`);
 }
 
 // Utility functions
