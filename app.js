@@ -37,11 +37,25 @@ io.on('connection', (socket) => {
   socket.on('joinQueue', () => {
     console.log('Player joined queue:', socket.id);
     
+    const user = connectedUsers.get(socket.id);
+    if (!user) {
+      socket.emit('error', { message: 'User not found' });
+      return;
+    }
+
+    // Check if already in a game
+    if (user.roomId) {
+      socket.emit('error', { message: 'Already in a game' });
+      return;
+    }
+
     if (waitingPlayers.includes(socket.id)) {
-      return; // Already in queue
+      socket.emit('error', { message: 'Already in matchmaking queue' });
+      return;
     }
     
     waitingPlayers.push(socket.id);
+    socket.emit('queueJoined', { message: 'Joined matchmaking queue' });
     
     // Try to match players
     if (waitingPlayers.length >= 2) {
@@ -122,19 +136,50 @@ function createGame(player1Id, player2Id) {
 
 // Handle player moves
 function handleMove(socketId, moveData) {
+  const user = connectedUsers.get(socketId);
+  const socket = io.sockets.sockets.get(socketId);
+  
+  if (!user || !socket) {
+    return;
+  }
+
+  if (!moveData || !moveData.roomId) {
+    socket.emit('moveError', 'Invalid move data');
+    return;
+  }
+
   const game = activeGames.get(moveData.roomId);
-  if (!game || game.status !== 'playing') {
+  if (!game) {
+    socket.emit('moveError', 'Game not found');
+    return;
+  }
+
+  if (game.status !== 'playing') {
+    socket.emit('moveError', 'Game is not active');
     return;
   }
   
   // Validate it's the player's turn
   if (game.currentTurn !== socketId) {
+    socket.emit('moveError', 'Not your turn');
+    return;
+  }
+
+  // Check if player belongs to this game
+  if (game.player1 !== socketId && game.player2 !== socketId) {
+    socket.emit('moveError', 'You are not a player in this game');
     return;
   }
   
   // Validate move
   const { index } = moveData;
-  if (index < 0 || index > 8 || game.board[index] !== null) {
+  if (typeof index !== 'number' || index < 0 || index > 8) {
+    socket.emit('moveError', 'Invalid move position');
+    return;
+  }
+
+  if (game.board[index] !== null) {
+    socket.emit('moveError', 'Position already taken');
     return;
   }
   

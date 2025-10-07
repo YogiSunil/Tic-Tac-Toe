@@ -62,6 +62,15 @@ class TicTacToeClient {
             this.showNotification(message, 'error');
         });
 
+        // Error handling
+        this.socket.on('moveError', (message) => {
+            this.showNotification('Move error: ' + message, 'error');
+        });
+
+        this.socket.on('queueJoined', (data) => {
+            this.showNotification('Searching for opponent...', 'info');
+        });
+
         this.socket.on('error', (error) => {
             console.error('Socket error:', error);
             this.showNotification('Error: ' + error.message, 'error');
@@ -234,9 +243,46 @@ class TicTacToeClient {
     }
 
     showNotification(message, type = 'info') {
-        // Simple notification system
+        // Simple notification system with visual feedback
         console.log(`${type.toUpperCase()}: ${message}`);
-        // TODO: Implement proper notification UI
+        
+        // Create temporary notification element
+        const notification = document.createElement('div');
+        notification.className = `notification ${type}`;
+        notification.textContent = message;
+        notification.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 6px;
+            color: white;
+            font-weight: 500;
+            z-index: 1000;
+            max-width: 300px;
+            word-wrap: break-word;
+            background: ${type === 'error' ? '#e74c3c' : type === 'success' ? '#27ae60' : '#3498db'};
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+            transform: translateX(400px);
+            transition: transform 0.3s ease;
+        `;
+        
+        document.body.appendChild(notification);
+        
+        // Animate in
+        setTimeout(() => {
+            notification.style.transform = 'translateX(0)';
+        }, 100);
+        
+        // Remove after 3 seconds
+        setTimeout(() => {
+            notification.style.transform = 'translateX(400px)';
+            setTimeout(() => {
+                if (notification.parentNode) {
+                    notification.parentNode.removeChild(notification);
+                }
+            }, 300);
+        }, 3000);
     }
 
     sendChatMessage() {
