@@ -1,4 +1,4 @@
-// Express server with Socket.IO setup
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -8,9 +8,12 @@ const server = http.createServer(app);
 const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 
-// Basic route
-app.get('/', (req, res) => {
-  res.send('<h1>Tic-Tac-Toe Server Running</h1>');
+// Serve static files
+app.use(express.static('static'));
+
+// Basic route for health check
+app.get('/health', (req, res) => {
+  res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
 // Socket.IO connection handling
