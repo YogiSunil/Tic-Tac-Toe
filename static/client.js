@@ -32,6 +32,14 @@ class TicTacToeClient {
         this.roomCodeDisplay = document.getElementById('room-code-display');
         this.currentRoomCode = document.getElementById('current-room-code');
         
+        // Game result elements
+        this.playAgainBtn = document.getElementById('play-again-btn');
+        this.leaveRoomBtn = document.getElementById('leave-room-btn');
+        this.gameResultSection = document.getElementById('game-result-section');
+        this.gameResultText = document.getElementById('game-result-text');
+        this.playAgainStatus = document.getElementById('play-again-status');
+        this.voteCount = document.getElementById('vote-count');
+        
         // Chat elements
         this.chatSection = document.getElementById('chat-section');
         this.chatMessages = document.getElementById('chat-messages');
@@ -91,6 +99,33 @@ class TicTacToeClient {
             this.showNotification('Join room error: ' + message, 'error');
             this.joinRoomBtn.disabled = false;
             this.joinRoomBtn.textContent = 'Join Room';
+        });
+
+        // Play again events
+        this.socket.on('playAgainVoted', (message) => {
+            this.showNotification('Vote recorded! Waiting for opponent...', 'info');
+        });
+
+        this.socket.on('playAgainStatus', (data) => {
+            this.updatePlayAgainStatus(data);
+        });
+
+        this.socket.on('gameRestarted', (data) => {
+            this.handleGameRestart(data);
+        });
+
+        this.socket.on('playAgainError', (message) => {
+            this.showNotification('Play again error: ' + message, 'error');
+        });
+
+        this.socket.on('leftRoom', (message) => {
+            this.showNotification(message, 'info');
+            this.resetGame();
+        });
+
+        this.socket.on('roomClosed', (message) => {
+            this.showNotification('Room closed: ' + message, 'info');
+            this.resetGame();
         });
 
         // Error handling
@@ -177,6 +212,15 @@ class TicTacToeClient {
         // Auto-uppercase room code input
         this.roomCodeInput.addEventListener('input', (e) => {
             e.target.value = e.target.value.toUpperCase();
+        });
+
+        // Play again and leave room buttons
+        this.playAgainBtn.addEventListener('click', () => {
+            this.votePlayAgain();
+        });
+
+        this.leaveRoomBtn.addEventListener('click', () => {
+            this.leaveRoom();
         });
     }
 
@@ -365,26 +409,35 @@ class TicTacToeClient {
     handleGameEnd() {
         const { winner, mySymbol } = this.gameState;
         let message = '';
+        let result = '';
         
         if (winner === 'DRAW') {
             message = 'Game ended in a draw!';
+            result = 'draw';
         } else if (winner === mySymbol) {
             message = `🎉 You won! (${winner})`;
+            result = 'win';
         } else {
             message = `😔 You lost! (${winner} wins)`;
+            result = 'lose';
         }
         
         this.updatePlayerInfo(message);
-        this.playNowBtn.disabled = false;
-        this.playNowBtn.textContent = 'Play Again';
         this.showNotification(message, winner === mySymbol ? 'success' : 'info');
         
-        // Auto-reset after 3 seconds
-        setTimeout(() => {
-            if (this.gameState.gameStatus === 'finished') {
-                this.resetGame();
+        // Show game result section for play-again functionality
+        if (!this.gameState.isSpectator) {
+            this.showGameResult(result, winner);
+        }
+        
+        // For spectators, just show a simple notification
+        if (this.gameState.isSpectator) {
+            if (winner === 'DRAW') {
+                this.showNotification('Game ended in a draw!', 'info');
+            } else {
+                this.showNotification(`Game ended! ${winner} wins!`, 'info');
             }
-        }, 3000);
+        }
     }
 
     showNotification(message, type = 'info') {
@@ -534,6 +587,76 @@ class TicTacToeClient {
         this.joinRoomBtn.disabled = false;
         this.joinRoomBtn.textContent = 'Join Room';
         this.roomCodeInput.value = '';
+        this.hideGameResult();
+    }
+
+    // Play again functionality
+    votePlayAgain() {
+        if (this.gameState.roomId && this.gameState.gameStatus === 'finished') {
+            this.socket.emit('playAgain', { roomId: this.gameState.roomId });
+            this.playAgainBtn.disabled = true;
+            this.playAgainBtn.textContent = 'Voted!';
+        }
+    }
+
+    leaveRoom() {
+        if (this.gameState.roomId) {
+            this.socket.emit('leaveRoom', { roomId: this.gameState.roomId });
+        }
+    }
+
+    updatePlayAgainStatus(data) {
+        const { votes, required } = data;
+        if (votes !== undefined && required !== undefined) {
+            this.voteCount.textContent = `${votes}/${required}`;
+            this.playAgainStatus.style.display = 'block';
+        }
+    }
+
+    handleGameRestart(data) {
+        // Reset game state but keep room info
+        this.gameState.board = Array(9).fill(null);
+        this.gameState.isMyTurn = data.isMyTurn;
+        this.gameState.mySymbol = data.mySymbol;
+        this.gameState.gameStatus = 'playing';
+        this.gameState.winner = null;
+        this.gameState.winningLine = null;
+
+        // Re-render the board and UI
+        this.renderBoard();
+        this.updateGameUI();
+        this.hideGameResult();
+        
+        this.showNotification('Game restarted! Good luck!', 'success');
+    }
+
+    showGameResult(result, winner) {
+        this.gameResultSection.style.display = 'block';
+        
+        if (result === 'win') {
+            this.gameResultText.textContent = '🎉 You Won!';
+        } else if (result === 'lose') {
+            this.gameResultText.textContent = '😞 You Lost!';
+        } else {
+            this.gameResultText.textContent = '🤝 It\'s a Draw!';
+        }
+
+        // Show buttons for players, hide for spectators
+        if (!this.gameState.isSpectator) {
+            this.playAgainBtn.style.display = 'inline-block';
+            this.leaveRoomBtn.style.display = 'inline-block';
+            this.playAgainBtn.disabled = false;
+            this.playAgainBtn.textContent = 'Play Again';
+        } else {
+            this.playAgainBtn.style.display = 'none';
+            this.leaveRoomBtn.style.display = 'none';
+        }
+    }
+
+    hideGameResult() {
+        this.gameResultSection.style.display = 'none';
+        this.playAgainStatus.style.display = 'none';
+        this.playAgainStatus.textContent = '';
     }
 }
 

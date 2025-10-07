@@ -215,6 +215,16 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Handle play again request
+  socket.on('playAgain', (data) => {
+    handlePlayAgain(socket.id, data.roomId);
+  });
+
+  // Handle leave room request
+  socket.on('leaveRoom', (data) => {
+    handleLeaveRoom(socket.id, data.roomId);
+  });
+
   // Handle chat messages
   socket.on('chatMessage', (data) => {
     handleChatMessage(socket.id, data);
@@ -646,8 +656,141 @@ function handleGameDisconnection(socketId, roomId) {
   }, 2000);
 }
 
+// Handle play again request
+function handlePlayAgain(socketId, roomId) {
+  const game = activeGames.get(roomId);
+  const user = connectedUsers.get(socketId);
+  
+  if (!game || !user) {
+    return;
+  }
+
+  // Only players can request play again
+  if (game.player1 !== socketId && game.player2 !== socketId) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('playAgainError', 'Only players can request play again');
+    }
+    return;
+  }
+
+  // Initialize play again votes if not exists
+  if (!game.playAgainVotes) {
+    game.playAgainVotes = new Set();
+  }
+
+  // Add vote
+  game.playAgainVotes.add(socketId);
+
+  const socket = io.sockets.sockets.get(socketId);
+  if (socket) {
+    socket.emit('playAgainVoted', 'Your vote recorded');
+  }
+
+  // Notify all players about the vote
+  io.to(roomId).emit('playAgainStatus', {
+    votes: game.playAgainVotes.size,
+    needed: 2,
+    voters: Array.from(game.playAgainVotes).map(id => connectedUsers.get(id)?.name || 'Unknown')
+  });
+
+  // If both players voted, start new game
+  if (game.playAgainVotes.size >= 2) {
+    restartGame(roomId);
+  }
+
+  console.log(`Play again vote from ${socketId} in room ${roomId} (${game.playAgainVotes.size}/2)`);
+}
+
+// Restart game in same room
+function restartGame(roomId) {
+  const game = activeGames.get(roomId);
+  if (!game) return;
+
+  // Reset game state but keep players and room
+  game.board = Array(9).fill(null);
+  game.currentTurn = game.player1; // Player 1 always starts
+  game.status = 'playing';
+  game.winner = null;
+  game.winningLine = null;
+  game.result = null;
+  game.playAgainVotes = new Set();
+  game.createdAt = new Date(); // Reset game start time
+  delete game.finishedAt;
+
+  // Update statistics
+  gameStats.totalGames++;
+  gameStats.activeGames++;
+
+  // Notify all participants
+  io.to(roomId).emit('gameRestarted', {
+    message: 'New game started!',
+    roomId: roomId
+  });
+
+  // Send fresh game state
+  sendGameUpdate(roomId);
+  sendSpectatorUpdatesInRoom(roomId);
+
+  console.log(`Game restarted in room ${roomId}`);
+}
+
+// Handle leave room request
+function handleLeaveRoom(socketId, roomId) {
+  const game = activeGames.get(roomId);
+  const user = connectedUsers.get(socketId);
+  const socket = io.sockets.sockets.get(socketId);
+  
+  if (!user || !socket) return;
+
+  // Leave the socket room
+  socket.leave(roomId);
+  
+  // If user is a spectator, just remove them
+  if (user.isSpectator) {
+    user.roomId = null;
+    user.isSpectator = false;
+    socket.emit('leftRoom', 'Left spectator mode');
+    console.log(`Spectator ${socketId} left room ${roomId}`);
+    return;
+  }
+
+  // If user is a player, handle game abandonment
+  if (game && (game.player1 === socketId || game.player2 === socketId)) {
+    handleGameDisconnection(socketId, roomId);
+  }
+
+  // Clear user room data
+  user.roomId = null;
+  user.isSpectator = false;
+  
+  socket.emit('leftRoom', 'Left room successfully');
+  console.log(`Player ${socketId} left room ${roomId}`);
+}
+
 // Clean up finished or abandoned games
 function cleanupGame(roomId) {
+  const game = activeGames.get(roomId);
+  if (!game) return;
+  
+  // Don't cleanup if there are active spectators or if game just finished (give time for play again)
+  const room = io.sockets.adapter.rooms.get(roomId);
+  if (room && room.size > 0 && game.status === 'finished') {
+    // Keep game alive for spectators and play again, but set cleanup timer
+    setTimeout(() => {
+      const currentRoom = io.sockets.adapter.rooms.get(roomId);
+      if (!currentRoom || currentRoom.size === 0) {
+        forceCleanupGame(roomId);
+      }
+    }, 300000); // 5 minutes
+    return;
+  }
+  
+  forceCleanupGame(roomId);
+}
+
+// Force cleanup of game
+function forceCleanupGame(roomId) {
   const game = activeGames.get(roomId);
   if (!game) return;
   
@@ -658,6 +801,7 @@ function cleanupGame(roomId) {
       const socket = io.sockets.sockets.get(socketId);
       if (socket) {
         socket.leave(roomId);
+        socket.emit('roomClosed', 'Room has been closed');
         const user = connectedUsers.get(socketId);
         if (user && user.roomId === roomId) {
           user.roomId = null;
@@ -669,7 +813,7 @@ function cleanupGame(roomId) {
   
   // Delete game data
   activeGames.delete(roomId);
-  console.log(`Cleaned up game: ${roomId}`);
+  console.log(`Force cleaned up game: ${roomId}`);
 }
 
 // Periodic cleanup of old finished games
