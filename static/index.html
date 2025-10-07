@@ -36,11 +36,17 @@
                 </div>
             </div>
 
+            <!-- Chat Section -->
             <div class="chat-section" id="chat-section" style="display: none;">
-                <h3>Game Chat</h3>
-                <div class="chat-messages" id="chat-messages"></div>
+                <h3>💬 Game Chat</h3>
+                <div id="chat-messages" class="chat-messages">
+                    <div class="chat-message">
+                        <span class="sender">System:</span>
+                        <span class="text">Welcome! Chat with your opponent here.</span>
+                    </div>
+                </div>
                 <div class="chat-input">
-                    <input type="text" id="chat-input" placeholder="Type a message..." maxlength="100">
+                    <input type="text" id="chat-input" placeholder="Type your message..." maxlength="100">
                     <button id="send-chat" class="btn primary">Send</button>
                 </div>
             </div>
