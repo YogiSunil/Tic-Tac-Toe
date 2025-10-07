@@ -18,12 +18,17 @@ app.get('/health', (req, res) => {
 
 // Statistics API endpoint
 app.get('/api/stats', (req, res) => {
+  const now = new Date();
+  const uptime = Math.floor((now - gameStats.serverStartTime) / 1000);
+  
   res.json({
     ...gameStats,
     activeGames: activeGames.size,
     connectedUsers: connectedUsers.size,
     waitingPlayers: waitingPlayers.length,
-    timestamp: new Date().toISOString()
+    serverUptime: uptime,
+    memoryUsage: process.memoryUsage(),
+    timestamp: now.toISOString()
   });
 });
 
@@ -38,11 +43,35 @@ app.get('/api/games', (req, res) => {
       status: game.status,
       players: [player1Name, player2Name],
       createdAt: game.createdAt,
-      finishedAt: game.finishedAt || null
+      finishedAt: game.finishedAt || null,
+      duration: game.finishedAt ? 
+        Math.floor((game.finishedAt - game.createdAt) / 1000) : 
+        Math.floor((new Date() - game.createdAt) / 1000)
     };
   });
   
   res.json(games);
+});
+
+// Performance monitoring endpoint
+app.get('/api/performance', (req, res) => {
+  const memUsage = process.memoryUsage();
+  const cpuUsage = process.cpuUsage();
+  
+  res.json({
+    memory: {
+      rss: Math.round(memUsage.rss / 1024 / 1024) + ' MB',
+      heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024) + ' MB',
+      heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024) + ' MB',
+      external: Math.round(memUsage.external / 1024 / 1024) + ' MB'
+    },
+    cpu: {
+      user: cpuUsage.user,
+      system: cpuUsage.system
+    },
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Game state management
@@ -53,7 +82,10 @@ const gameStats = {
   totalGames: 0,
   activeGames: 0,
   totalMoves: 0,
-  completedGames: 0
+  completedGames: 0,
+  serverStartTime: new Date(),
+  averageGameDuration: 0,
+  peakConcurrentUsers: 0
 };
 
 // Socket.IO connection handling
@@ -66,8 +98,14 @@ io.on('connection', (socket) => {
     name: `Player${socket.id.substring(0, 4)}`,
     status: 'connected',
     roomId: null,
-    lastActivity: new Date()
+    lastActivity: new Date(),
+    connectTime: new Date()
   });
+
+  // Update peak concurrent users
+  if (connectedUsers.size > gameStats.peakConcurrentUsers) {
+    gameStats.peakConcurrentUsers = connectedUsers.size;
+  }
 
   // Send initial connection data
   socket.emit('connected', {
@@ -308,6 +346,11 @@ function handleMove(socketId, moveData) {
     game.finishedAt = new Date();
     gameStats.completedGames++;
     gameStats.activeGames--;
+    
+    // Calculate average game duration
+    const gameDuration = (game.finishedAt - game.createdAt) / 1000; // seconds
+    gameStats.averageGameDuration = 
+      (gameStats.averageGameDuration * (gameStats.completedGames - 1) + gameDuration) / gameStats.completedGames;
   } else {
     // Switch turns
     game.currentTurn = game.currentTurn === game.player1 ? game.player2 : game.player1;
