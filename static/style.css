@@ -142,12 +142,58 @@ header h1 {
     color: #28a745;
 }
 
+#connection-status.connected::before {
+    content: "🟢 ";
+}
+
 #connection-status.disconnected {
     color: #dc3545;
 }
 
+#connection-status.disconnected::before {
+    content: "🔴 ";
+}
+
 #connection-status.connecting {
     color: #ffc107;
+    animation: pulse 2s infinite;
+}
+
+#connection-status.connecting::before {
+    content: "🟡 ";
+}
+
+/* Pulse animation */
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+/* Game cell animations */
+.cell.winning {
+    background: linear-gradient(135deg, #2ecc71, #27ae60);
+    color: white;
+    animation: winPulse 1s infinite;
+}
+
+@keyframes winPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+}
+
+.cell.recent-move {
+    animation: newMove 0.5s ease-out;
+}
+
+@keyframes newMove {
+    0% { 
+        transform: scale(0.8);
+        background: #3498db;
+    }
+    100% { 
+        transform: scale(1);
+        background: initial;
+    }
 }
 
 /* Chat section */

@@ -9,6 +9,7 @@ class TicTacToeClient {
             gameStatus: 'waiting',
             roomId: null
         };
+        this.previousBoard = Array(9).fill(null);
         
         this.initializeElements();
         this.setupSocketListeners();
@@ -211,16 +212,55 @@ class TicTacToeClient {
     renderBoard() {
         this.cells.forEach((cell, index) => {
             const value = this.gameState.board[index];
+            const prevValue = this.previousBoard ? this.previousBoard[index] : null;
+            
             cell.textContent = value || '';
             cell.className = 'cell';
             
             if (value) {
                 cell.classList.add(value.toLowerCase());
                 cell.classList.add('disabled');
+                
+                // Add animation for new moves
+                if (prevValue !== value) {
+                    cell.classList.add('recent-move');
+                    setTimeout(() => cell.classList.remove('recent-move'), 500);
+                    this.playMoveSound();
+                }
             } else if (!this.gameState.isMyTurn || this.gameState.gameStatus !== 'playing') {
                 cell.classList.add('disabled');
             }
         });
+        
+        // Store board for next comparison
+        this.previousBoard = [...this.gameState.board];
+    }
+
+    playMoveSound() {
+        // Create audio feedback for moves
+        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        const oscillator = audioContext.createOscillator();
+        const gainNode = audioContext.createGain();
+        
+        oscillator.connect(gainNode);
+        gainNode.connect(audioContext.destination);
+        
+        oscillator.frequency.setValueAtTime(800, audioContext.currentTime);
+        oscillator.frequency.exponentialRampToValueAtTime(400, audioContext.currentTime + 0.1);
+        
+        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.1);
+        
+        oscillator.start(audioContext.currentTime);
+        oscillator.stop(audioContext.currentTime + 0.1);
+    }
+
+    highlightWinningLine(winningLine) {
+        if (winningLine) {
+            winningLine.forEach(index => {
+                this.cells[index].classList.add('winning');
+            });
+        }
     }
 
     updateGameUI() {
