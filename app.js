@@ -313,6 +313,8 @@ function handleGameDisconnection(socketId, roomId) {
   
   // Mark game as abandoned
   game.status = 'abandoned';
+  game.finishedAt = new Date();
+  gameStats.activeGames--;
   
   // Notify remaining player
   const remainingPlayerId = game.player1 === socketId ? game.player2 : game.player1;
@@ -323,11 +325,64 @@ function handleGameDisconnection(socketId, roomId) {
       gameStatus: 'abandoned',
       message: 'Opponent disconnected'
     });
+    
+    // Clear remaining player's room
+    const remainingUser = connectedUsers.get(remainingPlayerId);
+    if (remainingUser) {
+      remainingUser.roomId = null;
+      remainingUser.isSpectator = false;
+    }
   }
   
-  // Clean up game
-  activeGames.delete(roomId);
+  // Notify spectators
+  io.to(roomId).emit('gameUpdate', {
+    gameStatus: 'abandoned',
+    message: 'Game ended - Player disconnected'
+  });
+  
+  // Clean up game after delay to allow notifications
+  setTimeout(() => {
+    cleanupGame(roomId);
+  }, 2000);
 }
+
+// Clean up finished or abandoned games
+function cleanupGame(roomId) {
+  const game = activeGames.get(roomId);
+  if (!game) return;
+  
+  // Remove all sockets from room
+  const room = io.sockets.adapter.rooms.get(roomId);
+  if (room) {
+    room.forEach(socketId => {
+      const socket = io.sockets.sockets.get(socketId);
+      if (socket) {
+        socket.leave(roomId);
+        const user = connectedUsers.get(socketId);
+        if (user && user.roomId === roomId) {
+          user.roomId = null;
+          user.isSpectator = false;
+        }
+      }
+    });
+  }
+  
+  // Delete game data
+  activeGames.delete(roomId);
+  console.log(`Cleaned up game: ${roomId}`);
+}
+
+// Periodic cleanup of old finished games
+setInterval(() => {
+  const now = new Date();
+  const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  
+  for (const [roomId, game] of activeGames.entries()) {
+    if (game.status === 'finished' && game.finishedAt && game.finishedAt < oneHourAgo) {
+      cleanupGame(roomId);
+    }
+  }
+}, 5 * 60 * 1000); // Run every 5 minutes
 
 // Handle spectate random request
 function handleSpectateRandom(socketId) {
