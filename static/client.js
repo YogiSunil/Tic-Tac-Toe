@@ -35,6 +35,7 @@ class TicTacToeClient {
         // Game result elements
         this.playAgainBtn = document.getElementById('play-again-btn');
         this.leaveRoomBtn = document.getElementById('leave-room-btn');
+        this.quitRoomBtn = document.getElementById('quit-room-btn');
         this.gameResultSection = document.getElementById('game-result-section');
         this.gameResultText = document.getElementById('game-result-text');
         this.playAgainStatus = document.getElementById('play-again-status');
@@ -222,6 +223,10 @@ class TicTacToeClient {
         this.leaveRoomBtn.addEventListener('click', () => {
             this.leaveRoom();
         });
+
+        this.quitRoomBtn.addEventListener('click', () => {
+            this.quitRoom();
+        });
     }
 
     updateConnectionStatus(status, text) {
@@ -386,8 +391,11 @@ class TicTacToeClient {
             this.playNowBtn.textContent = 'Play Now';
             this.spectateBtn.disabled = false;
             this.spectateBtn.textContent = 'Spectate Random';
+            this.quitRoomBtn.style.display = 'none';
         } else if (this.gameState.gameStatus === 'spectating') {
-            // Spectating mode - don't change UI, it's handled in handleSpectateUpdate
+            // Spectating mode - show quit button for spectators
+            this.quitRoomBtn.style.display = 'inline-block';
+            this.quitRoomBtn.textContent = 'Stop Spectating';
             return;
         } else if (this.gameState.gameStatus === 'playing') {
             const turnInfo = this.gameState.isMyTurn ? 
@@ -396,13 +404,18 @@ class TicTacToeClient {
             this.updatePlayerInfo(turnInfo);
             this.playNowBtn.disabled = true;
             this.playNowBtn.textContent = 'In Game';
+            this.quitRoomBtn.style.display = 'inline-block';
+            this.quitRoomBtn.textContent = 'Quit Game';
             this.showHideChat(true);
         } else if (this.gameState.gameStatus === 'finished') {
             this.handleGameEnd();
+            this.quitRoomBtn.style.display = 'inline-block';
+            this.quitRoomBtn.textContent = 'Quit Room';
         } else if (this.gameState.gameStatus === 'abandoned') {
             this.updatePlayerInfo('Game abandoned - Opponent disconnected');
             this.playNowBtn.disabled = false;
             this.playNowBtn.textContent = 'Play Again';
+            this.quitRoomBtn.style.display = 'none';
         }
     }
 
@@ -602,6 +615,16 @@ class TicTacToeClient {
     leaveRoom() {
         if (this.gameState.roomId) {
             this.socket.emit('leaveRoom', { roomId: this.gameState.roomId });
+        }
+    }
+
+    quitRoom() {
+        if (this.gameState.roomId) {
+            // For spectators and players, use the same leave room functionality
+            this.socket.emit('leaveRoom', { roomId: this.gameState.roomId });
+        } else {
+            // If not in a room, just reset the game state
+            this.resetGame();
         }
     }
 

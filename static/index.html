@@ -1,21 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
-<hea                <!-- Game Result Section -->
-                <div id="game-result-section" class="game-result-section" style="display: none;">
-                    <div class="result-content">
-                        <h3 id="game-result-text" class="result-message">Game Finished!</h3>
-                        <div class="result-buttons">
-                            <button id="play-again-btn" class="btn primary" style="display: none;">Play Again</button>
-                            <button id="leave-room-btn" class="btn secondary" style="display: none;">Leave Room</button>
-                        </div>
-                        <div id="play-again-status" class="play-again-status">
-                            <p>Waiting for players to vote for another game...</p>
-                            <div class="vote-indicators">
-                                <span class="vote-count">Votes: <span id="vote-count">0</span>/2</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>a charset="UTF-8">
+<head>
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Tic-Tac-Toe Multiplayer</title>
     <link rel="stylesheet" href="style.css">
@@ -47,12 +33,17 @@
                 <div class="game-controls">
                     <button id="play-now-btn" class="btn primary">Play Now</button>
                     <button id="spectate-btn" class="btn secondary">Spectate Random</button>
+                    <button id="quit-room-btn" class="btn danger" style="display: none;">Quit Room</button>
                 </div>
 
                 <!-- Game Result Section -->
                 <div id="game-result-section" class="game-result-section" style="display: none;">
                     <div class="result-content">
-                        <h3 id="game-result-text">Game Finished!</h3>
+                        <h3 id="game-result-text" class="result-message">Game Finished!</h3>
+                        <div class="result-buttons">
+                            <button id="play-again-btn" class="btn primary" style="display: none;">Play Again</button>
+                            <button id="leave-room-btn" class="btn secondary" style="display: none;">Leave Room</button>
+                        </div>
                         <div id="play-again-status" class="play-again-status">
                             <p>Waiting for players to vote for another game...</p>
                             <div class="vote-indicators">
