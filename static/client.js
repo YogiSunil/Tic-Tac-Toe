@@ -144,7 +144,38 @@ class TicTacToeClient {
             this.updatePlayerInfo(turnInfo);
             this.playNowBtn.disabled = true;
             this.playNowBtn.textContent = 'In Game';
+        } else if (this.gameState.gameStatus === 'finished') {
+            this.handleGameEnd();
+        } else if (this.gameState.gameStatus === 'abandoned') {
+            this.updatePlayerInfo('Game abandoned - Opponent disconnected');
+            this.playNowBtn.disabled = false;
+            this.playNowBtn.textContent = 'Play Again';
         }
+    }
+
+    handleGameEnd() {
+        const { winner, mySymbol } = this.gameState;
+        let message = '';
+        
+        if (winner === 'DRAW') {
+            message = 'Game ended in a draw!';
+        } else if (winner === mySymbol) {
+            message = `🎉 You won! (${winner})`;
+        } else {
+            message = `😔 You lost! (${winner} wins)`;
+        }
+        
+        this.updatePlayerInfo(message);
+        this.playNowBtn.disabled = false;
+        this.playNowBtn.textContent = 'Play Again';
+        this.showNotification(message, winner === mySymbol ? 'success' : 'info');
+        
+        // Auto-reset after 3 seconds
+        setTimeout(() => {
+            if (this.gameState.gameStatus === 'finished') {
+                this.resetGame();
+            }
+        }, 3000);
     }
 
     showNotification(message, type = 'info') {
