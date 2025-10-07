@@ -16,14 +16,223 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
+// Game state management
+const waitingPlayers = [];
+const activeGames = new Map(); // roomId -> game data
+const connectedUsers = new Map(); // socket.id -> user data
+
 // Socket.IO connection handling
 io.on('connection', (socket) => {
   console.log('A user connected:', socket.id);
   
+  // Initialize user
+  connectedUsers.set(socket.id, {
+    id: socket.id,
+    name: `Player${socket.id.substring(0, 4)}`,
+    status: 'connected',
+    roomId: null
+  });
+
+  // Handle matchmaking
+  socket.on('joinQueue', () => {
+    console.log('Player joined queue:', socket.id);
+    
+    if (waitingPlayers.includes(socket.id)) {
+      return; // Already in queue
+    }
+    
+    waitingPlayers.push(socket.id);
+    
+    // Try to match players
+    if (waitingPlayers.length >= 2) {
+      const player1Id = waitingPlayers.shift();
+      const player2Id = waitingPlayers.shift();
+      
+      createGame(player1Id, player2Id);
+    }
+  });
+
+  // Handle game moves
+  socket.on('makeMove', (data) => {
+    handleMove(socket.id, data);
+  });
+
+  // Handle spectating
+  socket.on('spectateRandom', () => {
+    // TODO: Implement spectator functionality
+    console.log('Spectate request from:', socket.id);
+  });
+
+  // Handle disconnection
   socket.on('disconnect', () => {
     console.log('User disconnected:', socket.id);
+    
+    // Remove from waiting queue
+    const queueIndex = waitingPlayers.indexOf(socket.id);
+    if (queueIndex > -1) {
+      waitingPlayers.splice(queueIndex, 1);
+    }
+    
+    // Handle game disconnection
+    const user = connectedUsers.get(socket.id);
+    if (user && user.roomId) {
+      handleGameDisconnection(socket.id, user.roomId);
+    }
+    
+    connectedUsers.delete(socket.id);
   });
 });
+
+// Create a new game between two players
+function createGame(player1Id, player2Id) {
+  const roomId = generateRoomId();
+  
+  const gameData = {
+    roomId,
+    player1: player1Id,
+    player2: player2Id,
+    board: Array(9).fill(null),
+    currentTurn: player1Id, // Player 1 starts
+    status: 'playing',
+    createdAt: new Date()
+  };
+  
+  activeGames.set(roomId, gameData);
+  
+  // Update user data
+  connectedUsers.get(player1Id).roomId = roomId;
+  connectedUsers.get(player2Id).roomId = roomId;
+  
+  // Join socket rooms
+  const player1Socket = io.sockets.sockets.get(player1Id);
+  const player2Socket = io.sockets.sockets.get(player2Id);
+  
+  if (player1Socket) player1Socket.join(roomId);
+  if (player2Socket) player2Socket.join(roomId);
+  
+  // Send game start to both players
+  sendGameUpdate(roomId);
+  
+  console.log(`Game created: ${roomId} with players ${player1Id} and ${player2Id}`);
+}
+
+// Handle player moves
+function handleMove(socketId, moveData) {
+  const game = activeGames.get(moveData.roomId);
+  if (!game || game.status !== 'playing') {
+    return;
+  }
+  
+  // Validate it's the player's turn
+  if (game.currentTurn !== socketId) {
+    return;
+  }
+  
+  // Validate move
+  const { index } = moveData;
+  if (index < 0 || index > 8 || game.board[index] !== null) {
+    return;
+  }
+  
+  // Make the move
+  const symbol = game.player1 === socketId ? 'X' : 'O';
+  game.board[index] = symbol;
+  
+  // Check for win/draw
+  const winner = checkWinner(game.board);
+  if (winner) {
+    game.status = 'finished';
+    game.winner = winner;
+  } else {
+    // Switch turns
+    game.currentTurn = game.currentTurn === game.player1 ? game.player2 : game.player1;
+  }
+  
+  // Send update to all players in room
+  sendGameUpdate(moveData.roomId);
+}
+
+// Send game state update to all players in room
+function sendGameUpdate(roomId) {
+  const game = activeGames.get(roomId);
+  if (!game) return;
+  
+  // Send to player 1
+  const player1Socket = io.sockets.sockets.get(game.player1);
+  if (player1Socket) {
+    player1Socket.emit('gameUpdate', {
+      board: game.board,
+      isMyTurn: game.currentTurn === game.player1,
+      mySymbol: 'X',
+      gameStatus: game.status,
+      roomId: roomId,
+      winner: game.winner
+    });
+  }
+  
+  // Send to player 2
+  const player2Socket = io.sockets.sockets.get(game.player2);
+  if (player2Socket) {
+    player2Socket.emit('gameUpdate', {
+      board: game.board,
+      isMyTurn: game.currentTurn === game.player2,
+      mySymbol: 'O',
+      gameStatus: game.status,
+      roomId: roomId,
+      winner: game.winner
+    });
+  }
+}
+
+// Handle game disconnection
+function handleGameDisconnection(socketId, roomId) {
+  const game = activeGames.get(roomId);
+  if (!game) return;
+  
+  // Mark game as abandoned
+  game.status = 'abandoned';
+  
+  // Notify remaining player
+  const remainingPlayerId = game.player1 === socketId ? game.player2 : game.player1;
+  const remainingSocket = io.sockets.sockets.get(remainingPlayerId);
+  
+  if (remainingSocket) {
+    remainingSocket.emit('gameUpdate', {
+      gameStatus: 'abandoned',
+      message: 'Opponent disconnected'
+    });
+  }
+  
+  // Clean up game
+  activeGames.delete(roomId);
+}
+
+// Utility functions
+function generateRoomId() {
+  return Math.random().toString(36).substring(2, 8);
+}
+
+function checkWinner(board) {
+  const lines = [
+    [0, 1, 2], [3, 4, 5], [6, 7, 8], // rows
+    [0, 3, 6], [1, 4, 7], [2, 5, 8], // columns
+    [0, 4, 8], [2, 4, 6] // diagonals
+  ];
+  
+  for (let line of lines) {
+    const [a, b, c] = line;
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+      return board[a];
+    }
+  }
+  
+  // Check for draw
+  if (board.every(cell => cell !== null)) {
+    return 'DRAW';
+  }
+  
+  return null;
+}
 
 server.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
