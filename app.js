@@ -16,10 +16,45 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
+// Statistics API endpoint
+app.get('/api/stats', (req, res) => {
+  res.json({
+    ...gameStats,
+    activeGames: activeGames.size,
+    connectedUsers: connectedUsers.size,
+    waitingPlayers: waitingPlayers.length,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// Active games API endpoint
+app.get('/api/games', (req, res) => {
+  const games = Array.from(activeGames.entries()).map(([roomId, game]) => {
+    const player1Name = connectedUsers.get(game.player1)?.name || 'Unknown';
+    const player2Name = connectedUsers.get(game.player2)?.name || 'Unknown';
+    
+    return {
+      roomId,
+      status: game.status,
+      players: [player1Name, player2Name],
+      createdAt: game.createdAt,
+      finishedAt: game.finishedAt || null
+    };
+  });
+  
+  res.json(games);
+});
+
 // Game state management
 const waitingPlayers = [];
 const activeGames = new Map(); // roomId -> game data
 const connectedUsers = new Map(); // socket.id -> user data
+const gameStats = {
+  totalGames: 0,
+  activeGames: 0,
+  totalMoves: 0,
+  completedGames: 0
+};
 
 // Socket.IO connection handling
 io.on('connection', (socket) => {
@@ -71,6 +106,34 @@ io.on('connection', (socket) => {
     handleMove(socket.id, data);
   });
 
+  // Handle statistics request
+  socket.on('getStats', () => {
+    socket.emit('statsUpdate', {
+      ...gameStats,
+      activeGames: activeGames.size,
+      connectedUsers: connectedUsers.size,
+      waitingPlayers: waitingPlayers.length
+    });
+  });
+
+  // Handle room list request
+  socket.on('getRooms', () => {
+    const rooms = Array.from(activeGames.entries()).map(([roomId, game]) => {
+      const player1Name = connectedUsers.get(game.player1)?.name || 'Unknown';
+      const player2Name = connectedUsers.get(game.player2)?.name || 'Unknown';
+      
+      return {
+        roomId,
+        status: game.status,
+        players: [player1Name, player2Name],
+        spectatorCount: io.sockets.adapter.rooms.get(roomId)?.size - 2 || 0,
+        createdAt: game.createdAt
+      };
+    });
+    
+    socket.emit('roomsUpdate', rooms);
+  });
+
   // Handle chat messages
   socket.on('chatMessage', (data) => {
     handleChatMessage(socket.id, data);
@@ -116,6 +179,10 @@ function createGame(player1Id, player2Id) {
   };
   
   activeGames.set(roomId, gameData);
+  
+  // Update statistics
+  gameStats.totalGames++;
+  gameStats.activeGames++;
   
   // Update user data
   connectedUsers.get(player1Id).roomId = roomId;
@@ -187,11 +254,17 @@ function handleMove(socketId, moveData) {
   const symbol = game.player1 === socketId ? 'X' : 'O';
   game.board[index] = symbol;
   
+  // Update move statistics
+  gameStats.totalMoves++;
+  
   // Check for win/draw
   const winner = checkWinner(game.board);
   if (winner) {
     game.status = 'finished';
     game.winner = winner;
+    game.finishedAt = new Date();
+    gameStats.completedGames++;
+    gameStats.activeGames--;
   } else {
     // Switch turns
     game.currentTurn = game.currentTurn === game.player1 ? game.player2 : game.player1;
