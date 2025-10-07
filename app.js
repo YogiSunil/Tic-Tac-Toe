@@ -578,5 +578,10 @@ function checkWinner(board) {
 }
 
 server.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+  console.log(`🎮 Tic-Tac-Toe Server running on http://localhost:${PORT}`);
+  console.log(`📊 Statistics available at http://localhost:${PORT}/api/stats`);
+  console.log(`🎯 Active games at http://localhost:${PORT}/api/games`);
+  console.log(`⚡ Performance metrics at http://localhost:${PORT}/api/performance`);
+  console.log(`💚 Health check at http://localhost:${PORT}/health`);
+  console.log(`\n🚀 Ready for multiplayer Tic-Tac-Toe action!`);
 });
