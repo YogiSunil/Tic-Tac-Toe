@@ -119,10 +119,66 @@ app.get('/api/player-stats', (req, res) => {
   }
   
   const playerData = playerStats.get(playerId);
+  
+  // If player doesn't exist in stats, check if they're currently connected
+  let isNewPlayer = false;
+  let playerName = `Player${playerId.substring(playerId.length - 4)}`;
+  
   if (!playerData) {
-    return res.status(404).json({ 
-      error: 'Player not found',
-      message: 'No statistics found for this player ID'
+    // Check if player is currently connected
+    const connectedPlayer = Array.from(connectedUsers.values()).find(user => 
+      user.id === playerId || user.name.includes(playerId.substring(playerId.length - 4))
+    );
+    
+    if (connectedPlayer) {
+      playerName = connectedPlayer.name;
+      isNewPlayer = true;
+    } else {
+      return res.status(404).json({ 
+        error: 'Player not found',
+        message: 'No statistics found for this player ID. Make sure you have the correct Player ID and have played at least one game.'
+      });
+    }
+  }
+  
+  if (isNewPlayer) {
+    // Return default stats for new player
+    const rankings = getPlayerRankings();
+    return res.json({
+      player: {
+        playerId: playerId,
+        playerName: playerName,
+        rank: rankings.length + 1,
+        gamesPlayed: 0,
+        wins: 0,
+        losses: 0,
+        draws: 0,
+        totalMoves: 0,
+        averageMovesPerGame: 0,
+        winRate: 0,
+        firstJoined: new Date(),
+        lastPlayed: null,
+        longestWinStreak: 0,
+        currentWinStreak: 0,
+        fastestWin: null,
+        longestGame: null,
+        rankPoints: 1000,
+        gamesAgainstAI: 0,
+        winsAgainstAI: 0,
+        opponentsDefeatedCount: 0,
+        betterThanPercent: 0
+      },
+      rankings: {
+        totalPlayers: rankings.length,
+        playerRank: rankings.length + 1,
+        topPlayers: rankings.slice(0, 5)
+      },
+      serverInfo: {
+        totalGames: gameStats.totalGames,
+        averageWinRate: rankings.length > 0 ? 
+          rankings.reduce((sum, p) => sum + p.winRate, 0) / rankings.length : 0
+      },
+      isNewPlayer: true
     });
   }
   

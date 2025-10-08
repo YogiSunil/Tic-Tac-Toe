@@ -364,7 +364,7 @@
             <p>Track your Tic-Tac-Toe statistics and see how you rank against other players</p>
         </div>
 
-        <div class="player-lookup">
+        <div class="player-lookup" id="playerLookup">
             <h2 class="lookup-title">Enter Your Player ID to View Stats</h2>
             <div class="input-group">
                 <input type="text" class="player-input" id="playerIdInput" placeholder="Enter your Player ID (e.g., ABC1234)">
@@ -373,6 +373,10 @@
             <div class="help-text">
                 💡 Your Player ID is shown when you connect to the game. It looks like: Player1234 (use just the letters/numbers)
             </div>
+        </div>
+
+        <div class="loading-section" id="loadingSection" style="display: none;">
+            <div class="loading">Loading your statistics...</div>
         </div>
 
         <div class="stats-container" id="statsContainer">
@@ -410,6 +414,11 @@
             return urlParams.get('playerId');
         }
 
+        function isAutoLoad() {
+            const urlParams = new URLSearchParams(window.location.search);
+            return urlParams.get('auto') === 'true';
+        }
+
         async function loadPlayerStats() {
             const playerId = document.getElementById('playerIdInput').value.trim();
             if (!playerId) {
@@ -420,7 +429,8 @@
             currentPlayerId = playerId;
             
             try {
-                // Show loading state
+                // Hide loading section and show stats container
+                document.getElementById('loadingSection').style.display = 'none';
                 document.getElementById('statsContainer').style.display = 'block';
                 document.getElementById('statsContainer').classList.add('active');
                 
@@ -436,18 +446,38 @@
                 displayPlayerStats(data);
                 loadLeaderboard();
 
-                // Update URL
-                const newUrl = `${window.location.pathname}?playerId=${encodeURIComponent(playerId)}`;
-                window.history.pushState({playerId}, '', newUrl);
+                // Update URL only if not auto-loaded
+                if (!isAutoLoad()) {
+                    const newUrl = `${window.location.pathname}?playerId=${encodeURIComponent(playerId)}`;
+                    window.history.pushState({playerId}, '', newUrl);
+                }
+
+                // Hide the lookup form after successful load
+                if (isAutoLoad()) {
+                    document.getElementById('playerLookup').style.display = 'none';
+                }
 
             } catch (error) {
                 console.error('Error loading player stats:', error);
-                document.getElementById('playerInfo').innerHTML = `
+                
+                // Show error in appropriate container
+                const errorContainer = isAutoLoad() ? 'loadingSection' : 'statsContainer';
+                document.getElementById(errorContainer).innerHTML = `
                     <div class="error">
                         <strong>Error loading player statistics:</strong><br>
                         ${error.message}
+                        ${isAutoLoad() ? '<br><br>You may not have played any games yet. Play some games first to see your statistics!' : ''}
                     </div>
                 `;
+                document.getElementById(errorContainer).style.display = 'block';
+                
+                // Show the lookup form again if auto-load failed
+                if (isAutoLoad()) {
+                    setTimeout(() => {
+                        document.getElementById('playerLookup').style.display = 'block';
+                        document.getElementById('loadingSection').style.display = 'none';
+                    }, 3000);
+                }
             }
         }
 
@@ -455,76 +485,138 @@
             const player = data.player;
             
             // Display player info
+            let rankingHtml = '';
+            if (data.isNewPlayer) {
+                rankingHtml = `
+                    <div class="player-rank">
+                        <span style="font-size: 1.2rem;">🆕 New Player</span>
+                    </div>
+                    <div class="percentile">
+                        Play your first game to get ranked among ${data.rankings.totalPlayers} players!
+                    </div>
+                `;
+            } else {
+                rankingHtml = `
+                    <div class="player-rank">
+                        Rank
+                        <span class="rank-badge ${getRankClass(player.rank)}">
+                            ${player.rank}
+                        </span>
+                        of ${data.rankings.totalPlayers}
+                    </div>
+                    <div class="percentile">
+                        Better than ${player.betterThanPercent}% of all players
+                    </div>
+                `;
+            }
+            
             document.getElementById('playerInfo').innerHTML = `
                 <div class="player-name">${player.playerName}</div>
-                <div class="player-rank">
-                    Rank
-                    <span class="rank-badge ${getRankClass(player.rank)}">
-                        ${player.rank}
-                    </span>
-                    of ${data.rankings.totalPlayers}
-                </div>
-                <div class="percentile">
-                    Better than ${player.betterThanPercent}% of all players
-                </div>
+                ${rankingHtml}
             `;
 
             // Display stats grid
-            const statsHTML = `
-                <div class="stat-card">
-                    <div class="stat-value">${player.gamesPlayed}</div>
-                    <div class="stat-label">Games Played</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.wins}</div>
-                    <div class="stat-label">Wins</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.losses}</div>
-                    <div class="stat-label">Losses</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.draws}</div>
-                    <div class="stat-label">Draws</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value win-rate ${getWinRateClass(player.winRate)}">${player.winRate.toFixed(1)}%</div>
-                    <div class="stat-label">Win Rate</div>
-                    <div class="progress-bar">
-                        <div class="progress-fill" style="width: ${player.winRate}%"></div>
+            let statsHTML = '';
+            
+            if (data.isNewPlayer) {
+                statsHTML = `
+                    <div class="stat-card">
+                        <div class="stat-value">🎮</div>
+                        <div class="stat-label">Ready to Play</div>
+                        <p style="margin-top: 10px; opacity: 0.8; font-size: 0.9rem;">Play your first game to start tracking statistics!</p>
                     </div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.rankPoints}</div>
-                    <div class="stat-label">Rank Points</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.currentWinStreak}</div>
-                    <div class="stat-label">Current Win Streak</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.longestWinStreak}</div>
-                    <div class="stat-label">Best Win Streak</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.averageMovesPerGame.toFixed(1)}</div>
-                    <div class="stat-label">Avg Moves/Game</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.fastestWin ? player.fastestWin.toFixed(1) + 's' : 'N/A'}</div>
-                    <div class="stat-label">Fastest Win</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.opponentsDefeated}</div>
-                    <div class="stat-label">Opponents Defeated</div>
-                </div>
-                <div class="stat-card">
-                    <div class="stat-value">${player.gamesAgainstAI}</div>
-                    <div class="stat-label">AI Games Played</div>
-                </div>
-            `;
+                    <div class="stat-card">
+                        <div class="stat-value">1000</div>
+                        <div class="stat-label">Starting Rank Points</div>
+                        <p style="margin-top: 10px; opacity: 0.8; font-size: 0.9rem;">Win games to earn more points</p>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">🏆</div>
+                        <div class="stat-label">Potential Awaits</div>
+                        <p style="margin-top: 10px; opacity: 0.8; font-size: 0.9rem;">Start playing to unlock achievements</p>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">📈</div>
+                        <div class="stat-label">Track Progress</div>
+                        <p style="margin-top: 10px; opacity: 0.8; font-size: 0.9rem;">All your games will be recorded here</p>
+                    </div>
+                `;
+            } else {
+                statsHTML = `
+                    <div class="stat-card">
+                        <div class="stat-value">${player.gamesPlayed}</div>
+                        <div class="stat-label">Games Played</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.wins}</div>
+                        <div class="stat-label">Wins</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.losses}</div>
+                        <div class="stat-label">Losses</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.draws}</div>
+                        <div class="stat-label">Draws</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value win-rate ${getWinRateClass(player.winRate)}">${player.winRate.toFixed(1)}%</div>
+                        <div class="stat-label">Win Rate</div>
+                        <div class="progress-bar">
+                            <div class="progress-fill" style="width: ${player.winRate}%"></div>
+                        </div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.rankPoints}</div>
+                        <div class="stat-label">Rank Points</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.currentWinStreak}</div>
+                        <div class="stat-label">Current Win Streak</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.longestWinStreak}</div>
+                        <div class="stat-label">Best Win Streak</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.averageMovesPerGame.toFixed(1)}</div>
+                        <div class="stat-label">Avg Moves/Game</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.fastestWin ? player.fastestWin.toFixed(1) + 's' : 'N/A'}</div>
+                        <div class="stat-label">Fastest Win</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.opponentsDefeated}</div>
+                        <div class="stat-label">Opponents Defeated</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">${player.gamesAgainstAI}</div>
+                        <div class="stat-label">AI Games Played</div>
+                    </div>
+                `;
+            }
 
             document.getElementById('statsGrid').innerHTML = statsHTML;
+            
+            // Add play now button for new players
+            if (data.isNewPlayer) {
+                const playNowSection = document.createElement('div');
+                playNowSection.className = 'stat-card';
+                playNowSection.style.gridColumn = '1 / -1';
+                playNowSection.style.textAlign = 'center';
+                playNowSection.style.background = 'linear-gradient(45deg, #4CAF50, #45a049)';
+                playNowSection.innerHTML = `
+                    <h3 style="color: white; margin-bottom: 15px;">🎮 Ready to Start Your Journey?</h3>
+                    <p style="color: white; margin-bottom: 20px; opacity: 0.9;">
+                        Play your first game to start building your statistics and climb the leaderboard!
+                    </p>
+                    <a href="/" class="btn" style="background: white; color: #4CAF50; padding: 12px 24px; text-decoration: none; font-weight: bold; border-radius: 25px;">
+                        🚀 Play Now
+                    </a>
+                `;
+                document.getElementById('statsGrid').appendChild(playNowSection);
+            }
         }
 
         async function loadLeaderboard() {
@@ -625,8 +717,21 @@ Note: You need to have played at least one game to have statistics!`);
         // Auto-load if player ID is in URL
         window.addEventListener('load', function() {
             const playerId = getPlayerIdFromUrl();
+            const autoLoad = isAutoLoad();
+            
             if (playerId) {
                 document.getElementById('playerIdInput').value = playerId;
+                
+                if (autoLoad) {
+                    // Hide the lookup form and show loading
+                    document.getElementById('playerLookup').style.display = 'none';
+                    document.getElementById('loadingSection').style.display = 'block';
+                    
+                    // Update title to be more personal
+                    document.querySelector('.header h1').textContent = '🏆 Your Performance Dashboard';
+                    document.querySelector('.header p').textContent = 'Your personal Tic-Tac-Toe statistics and ranking';
+                }
+                
                 loadPlayerStats();
             }
         });

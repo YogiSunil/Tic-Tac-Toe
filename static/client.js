@@ -759,7 +759,7 @@ function viewMyStats() {
     if (window.game && window.game.playerId) {
         // Extract just the ID part from the player name/ID
         const playerId = window.game.playerId;
-        const url = `/my-stats?playerId=${encodeURIComponent(playerId)}`;
+        const url = `/my-stats?playerId=${encodeURIComponent(playerId)}&auto=true`;
         window.open(url, '_blank');
     } else {
         alert('Please connect to the game first to view your stats!');
