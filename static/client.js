@@ -754,6 +754,18 @@ class TicTacToeClient {
     }
 }
 
+// Global function to view player stats
+function viewMyStats() {
+    if (window.game && window.game.playerId) {
+        // Extract just the ID part from the player name/ID
+        const playerId = window.game.playerId;
+        const url = `/my-stats?playerId=${encodeURIComponent(playerId)}`;
+        window.open(url, '_blank');
+    } else {
+        alert('Please connect to the game first to view your stats!');
+    }
+}
+
 // Initialize the game when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
     console.log('Initializing Tic-Tac-Toe client...');

@@ -107,6 +107,83 @@ app.get('/admin', (req, res) => {
   res.sendFile(path.join(__dirname, 'static', 'admin.html'));
 });
 
+// Public Player Stats API endpoint - No authentication required
+app.get('/api/player-stats', (req, res) => {
+  const playerId = req.query.playerId;
+  
+  if (!playerId) {
+    return res.status(400).json({ 
+      error: 'Player ID is required',
+      message: 'Please provide a playerId parameter'
+    });
+  }
+  
+  const playerData = playerStats.get(playerId);
+  if (!playerData) {
+    return res.status(404).json({ 
+      error: 'Player not found',
+      message: 'No statistics found for this player ID'
+    });
+  }
+  
+  // Get player's rank
+  const rankings = getPlayerRankings();
+  const playerRanking = rankings.find(p => p.playerId === playerId);
+  
+  if (!playerRanking) {
+    return res.status(404).json({ 
+      error: 'Player ranking not found',
+      message: 'Player has not played enough games to be ranked'
+    });
+  }
+  
+  // Calculate percentile
+  const betterThanPercent = rankings.length > 1 ? 
+    ((rankings.length - playerRanking.rank) / (rankings.length - 1)) * 100 : 100;
+  
+  const response = {
+    player: {
+      ...playerRanking,
+      betterThanPercent: Math.round(betterThanPercent),
+      opponentsDefeated: playerRanking.opponentsDefeatedCount // Use the count instead of Set
+    },
+    rankings: {
+      totalPlayers: rankings.length,
+      playerRank: playerRanking.rank,
+      topPlayers: rankings.slice(0, 5) // Top 5 for comparison
+    },
+    serverInfo: {
+      totalGames: gameStats.totalGames,
+      averageWinRate: rankings.length > 0 ? 
+        rankings.reduce((sum, p) => sum + p.winRate, 0) / rankings.length : 0
+    }
+  };
+  
+  res.json(response);
+});
+
+// Public Leaderboard API endpoint - No authentication required (limited data)
+app.get('/api/leaderboard-public', (req, res) => {
+  const rankings = getPlayerRankings();
+  const limit = Math.min(parseInt(req.query.limit) || 10, 50); // Max 50 players
+  
+  const publicLeaderboard = rankings.slice(0, limit).map(player => ({
+    rank: player.rank,
+    playerName: player.playerName,
+    gamesPlayed: player.gamesPlayed,
+    wins: player.wins,
+    winRate: Math.round(player.winRate * 10) / 10, // Round to 1 decimal
+    rankPoints: player.rankPoints,
+    currentWinStreak: player.currentWinStreak
+  }));
+  
+  res.json({
+    leaderboard: publicLeaderboard,
+    totalPlayers: rankings.length,
+    lastUpdated: new Date().toISOString()
+  });
+});
+
 // Public API endpoint for basic server info (no authentication required)
 app.get('/api/public', (req, res) => {
   const now = new Date();
@@ -139,6 +216,11 @@ app.get('/api/public', (req, res) => {
 // Player Performance page - ADMIN ONLY
 app.get('/players', requireAdmin, (req, res) => {
   res.sendFile(path.join(__dirname, 'static', 'players.html'));
+});
+
+// Public Player Stats page - No authentication required
+app.get('/my-stats', (req, res) => {
+  res.sendFile(path.join(__dirname, 'static', 'player-stats.html'));
 });
 
 // Health check route - ADMIN ONLY for detailed view
