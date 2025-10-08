@@ -32,8 +32,20 @@
                 
                 <div class="game-controls">
                     <button id="play-now-btn" class="btn primary">Play Now</button>
+                    <button id="play-ai-btn" class="btn ai">Play with AI</button>
                     <button id="spectate-btn" class="btn secondary">Spectate Random</button>
                     <button id="quit-room-btn" class="btn danger" style="display: none;">Quit Room</button>
+                </div>
+
+                <!-- AI Difficulty Selection -->
+                <div id="ai-difficulty-section" class="ai-difficulty-section" style="display: none;">
+                    <h4>Choose AI Difficulty:</h4>
+                    <div class="difficulty-buttons">
+                        <button class="btn secondary ai-difficulty" data-difficulty="easy">Easy</button>
+                        <button class="btn primary ai-difficulty" data-difficulty="medium">Medium</button>
+                        <button class="btn danger ai-difficulty" data-difficulty="hard">Hard</button>
+                    </div>
+                    <button id="cancel-ai-btn" class="btn secondary">Cancel</button>
                 </div>
 
                 <!-- Game Result Section -->

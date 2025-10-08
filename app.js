@@ -8,6 +8,11 @@ const server = http.createServer(app);
 const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 
+// AI Bot Configuration  
+const AI_BOT_DELAY = 300; // Bot thinking delay in milliseconds (very fast for testing)
+const AI_BOT_NAMES = ['AI Bot', 'Computer', 'SmartBot', 'CyberPlayer', 'AIChampion'];
+const AI_DIFFICULTY = 'medium'; // easy, medium, hard
+
 // Serve static files
 app.use(express.static('static'));
 
@@ -78,6 +83,7 @@ app.get('/api/performance', (req, res) => {
 const waitingPlayers = [];
 const activeGames = new Map(); // roomId -> game data
 const connectedUsers = new Map(); // socket.id -> user data
+const aiBots = new Map(); // roomId -> bot data
 const gameStats = {
   totalGames: 0,
   activeGames: 0,
@@ -143,6 +149,17 @@ io.on('connection', (socket) => {
       const player2Id = waitingPlayers.shift();
       
       createGame(player1Id, player2Id);
+    } else {
+      // If no other players, offer AI after a delay
+      setTimeout(() => {
+        // Check if player is still waiting
+        if (waitingPlayers.includes(socket.id)) {
+          socket.emit('aiOfferAvailable', { 
+            message: 'No other players found. Would you like to play against AI?',
+            difficulties: ['easy', 'medium', 'hard']
+          });
+        }
+      }, 5000); // 5 second delay
     }
   });
 
@@ -248,6 +265,12 @@ io.on('connection', (socket) => {
   // Handle spectating random game
   socket.on('spectateRandom', () => {
     handleSpectateRandom(socket.id);
+  });
+
+  // Handle AI game requests
+  socket.on('playWithAI', (data) => {
+    const difficulty = data?.difficulty || 'medium';
+    createAIGame(socket.id, difficulty);
   });
 
   // Handle disconnection
@@ -446,52 +469,110 @@ function createGame(player1Id, player2Id) {
   console.log(`Game created: ${roomId} with players ${player1Id} and ${player2Id}`);
 }
 
+function createAIGame(playerId, difficulty = 'medium') {
+  const user = connectedUsers.get(playerId);
+  if (!user) {
+    const socket = io.sockets.sockets.get(playerId);
+    if (socket) socket.emit('error', { message: 'User not found' });
+    return;
+  }
+
+  // Check if already in a game
+  if (user.roomId) {
+    const socket = io.sockets.sockets.get(playerId);
+    if (socket) socket.emit('error', { message: 'Already in a game' });
+    return;
+  }
+
+  const roomId = generateRoomId();
+  const bot = createAIBot(roomId, difficulty);
+  
+  const gameData = {
+    roomId,
+    player1: playerId,
+    player2: bot.id,
+    board: Array(9).fill(null),
+    currentTurn: playerId, // Human starts
+    status: 'playing',
+    createdAt: new Date(),
+    isAIGame: true,
+    aiDifficulty: difficulty
+  };
+  
+  activeGames.set(roomId, gameData);
+  
+  // Update statistics
+  gameStats.totalGames++;
+  gameStats.activeGames++;
+  
+  // Update user data
+  connectedUsers.get(playerId).roomId = roomId;
+  
+  // Join socket room
+  const playerSocket = io.sockets.sockets.get(playerId);
+  if (playerSocket) playerSocket.join(roomId);
+  
+  // Send game start to player
+  sendGameUpdate(roomId);
+  
+  // If it's AI's turn from the start, trigger AI move
+  if (gameData.currentTurn === bot.id) {
+    makeAIMove(roomId);
+  }
+  
+  console.log(`AI Game created: ${roomId} with player ${playerId} vs ${bot.name} (${difficulty})`);
+}
+
 // Handle player moves
 function handleMove(socketId, moveData) {
   const user = connectedUsers.get(socketId);
   const socket = io.sockets.sockets.get(socketId);
+  const isAIBot = aiBots.has(moveData.roomId) && aiBots.get(moveData.roomId).id === socketId;
   
-  if (!user || !socket) {
+  // For human players, we need user and socket. For AI bots, we skip this check
+  if (!isAIBot && (!user || !socket)) {
+    console.log(`Move rejected: user=${!!user}, socket=${!!socket}, isAI=${isAIBot}`);
     return;
   }
 
   if (!moveData || !moveData.roomId) {
-    socket.emit('moveError', 'Invalid move data');
+    if (socket) socket.emit('moveError', 'Invalid move data');
     return;
   }
 
   const game = activeGames.get(moveData.roomId);
   if (!game) {
-    socket.emit('moveError', 'Game not found');
+    if (socket) socket.emit('moveError', 'Game not found');
     return;
   }
 
   if (game.status !== 'playing') {
-    socket.emit('moveError', 'Game is not active');
+    if (socket) socket.emit('moveError', 'Game is not active');
     return;
   }
   
   // Validate it's the player's turn
   if (game.currentTurn !== socketId) {
-    socket.emit('moveError', 'Not your turn');
+    if (socket) socket.emit('moveError', 'Not your turn');
+    console.log(`Turn validation failed: expected=${game.currentTurn}, actual=${socketId}`);
     return;
   }
 
   // Check if player belongs to this game
   if (game.player1 !== socketId && game.player2 !== socketId) {
-    socket.emit('moveError', 'You are not a player in this game');
+    if (socket) socket.emit('moveError', 'You are not a player in this game');
     return;
   }
   
   // Validate move
   const { index } = moveData;
   if (typeof index !== 'number' || index < 0 || index > 8) {
-    socket.emit('moveError', 'Invalid move position');
+    if (socket) socket.emit('moveError', 'Invalid move position');
     return;
   }
 
   if (game.board[index] !== null) {
-    socket.emit('moveError', 'Position already taken');
+    if (socket) socket.emit('moveError', 'Position already taken');
     return;
   }
   
@@ -524,6 +605,11 @@ function handleMove(socketId, moveData) {
   
   // Send update to all players in room
   sendGameUpdate(moveData.roomId);
+  
+  // If it's an AI game and it's the bot's turn, make AI move
+  if (game.isAIGame && !gameResult && aiBots.has(moveData.roomId)) {
+    makeAIMove(moveData.roomId);
+  }
 }
 
 // Send game state update to all players and spectators in room
@@ -532,7 +618,15 @@ function sendGameUpdate(roomId) {
   if (!game) return;
   
   const player1Name = connectedUsers.get(game.player1)?.name || 'Player 1';
-  const player2Name = game.player2 ? (connectedUsers.get(game.player2)?.name || 'Player 2') : 'Waiting...';
+  let player2Name = 'Waiting...';
+  
+  // Handle AI game names
+  if (game.isAIGame && aiBots.has(roomId)) {
+    const bot = aiBots.get(roomId);
+    player2Name = `${bot.name} (${bot.difficulty.toUpperCase()})`;
+  } else if (game.player2) {
+    player2Name = connectedUsers.get(game.player2)?.name || 'Player 2';
+  }
   
   // Send to player 1
   const player1Socket = io.sockets.sockets.get(game.player1);
@@ -547,12 +641,13 @@ function sendGameUpdate(roomId) {
       winningLine: game.winningLine,
       opponent: player2Name,
       isPrivate: game.isPrivate,
-      roomCode: game.roomCode
+      roomCode: game.roomCode,
+      isAIGame: game.isAIGame || false
     });
   }
   
-  // Send to player 2
-  if (game.player2) {
+  // Send to player 2 (only if it's not an AI bot)
+  if (game.player2 && !game.isAIGame) {
     const player2Socket = io.sockets.sockets.get(game.player2);
     if (player2Socket) {
       player2Socket.emit('gameUpdate', {
@@ -565,7 +660,8 @@ function sendGameUpdate(roomId) {
         winningLine: game.winningLine,
         opponent: player1Name,
         isPrivate: game.isPrivate,
-        roomCode: game.roomCode
+        roomCode: game.roomCode,
+        isAIGame: false
       });
     }
   }
@@ -674,6 +770,19 @@ function handlePlayAgain(socketId, roomId) {
     return;
   }
 
+  // For AI games, immediately restart since only human player needs to vote
+  if (game.isAIGame) {
+    const socket = io.sockets.sockets.get(socketId);
+    if (socket) {
+      socket.emit('playAgainVoted', 'Starting new AI game...');
+    }
+    
+    // Restart AI game immediately
+    restartAIGame(roomId);
+    return;
+  }
+
+  // For human vs human games, use voting system
   // Initialize play again votes if not exists
   if (!game.playAgainVotes) {
     game.playAgainVotes = new Set();
@@ -733,6 +842,46 @@ function restartGame(roomId) {
   sendSpectatorUpdatesInRoom(roomId);
 
   console.log(`Game restarted in room ${roomId}`);
+}
+
+// Restart AI game in same room
+function restartAIGame(roomId) {
+  const game = activeGames.get(roomId);
+  const bot = aiBots.get(roomId);
+  
+  if (!game || !bot) return;
+
+  // Reset game state but keep player, bot, and room
+  game.board = Array(9).fill(null);
+  game.currentTurn = game.player1; // Human always starts
+  game.status = 'playing';
+  game.winner = null;
+  game.winningLine = null;
+  game.result = null;
+  game.playAgainVotes = new Set();
+  game.createdAt = new Date(); // Reset game start time
+  delete game.finishedAt;
+
+  // Update statistics
+  gameStats.totalGames++;
+  gameStats.activeGames++;
+
+  // Notify the human player
+  const playerSocket = io.sockets.sockets.get(game.player1);
+  if (playerSocket) {
+    playerSocket.emit('gameRestarted', {
+      message: `New game vs ${bot.name} started!`,
+      roomId: roomId,
+      isMyTurn: true,
+      mySymbol: 'X'
+    });
+  }
+
+  // Send fresh game state
+  sendGameUpdate(roomId);
+  sendSpectatorUpdatesInRoom(roomId);
+
+  console.log(`AI Game restarted in room ${roomId} - ${game.player1} vs ${bot.name} (${bot.difficulty})`);
 }
 
 // Handle leave room request
@@ -911,6 +1060,116 @@ function handleChatMessage(socketId, data) {
 // Utility functions
 function generateRoomId() {
   return Math.random().toString(36).substring(2, 8);
+}
+
+// AI Bot Logic
+function createAIBot(roomId, difficulty = 'medium') {
+  const botName = AI_BOT_NAMES[Math.floor(Math.random() * AI_BOT_NAMES.length)];
+  const botId = `bot_${roomId}_${Date.now()}`;
+  
+  const bot = {
+    id: botId,
+    name: botName,
+    difficulty: difficulty,
+    roomId: roomId,
+    isBot: true
+  };
+  
+  aiBots.set(roomId, bot);
+  return bot;
+}
+
+function getAIMove(board, difficulty = 'medium') {
+  const emptyCells = [];
+  for (let i = 0; i < 9; i++) {
+    if (board[i] === null) {
+      emptyCells.push(i);
+    }
+  }
+  
+  if (emptyCells.length === 0) return -1;
+  
+  switch (difficulty) {
+    case 'easy':
+      return getRandomMove(emptyCells);
+    case 'medium':
+      return getMediumMove(board, emptyCells);
+    case 'hard':
+      return getBestMove(board, emptyCells);
+    default:
+      return getMediumMove(board, emptyCells);
+  }
+}
+
+function getRandomMove(emptyCells) {
+  return emptyCells[Math.floor(Math.random() * emptyCells.length)];
+}
+
+function getMediumMove(board, emptyCells) {
+  // 70% chance for smart move, 30% random
+  if (Math.random() < 0.7) {
+    const smartMove = getBestMove(board, emptyCells);
+    return smartMove !== -1 ? smartMove : getRandomMove(emptyCells);
+  }
+  return getRandomMove(emptyCells);
+}
+
+function getBestMove(board, emptyCells) {
+  // Check if AI can win
+  for (let cell of emptyCells) {
+    const testBoard = [...board];
+    testBoard[cell] = 'O';
+    if (checkWinner(testBoard)?.winner === 'O') {
+      return cell;
+    }
+  }
+  
+  // Check if need to block player from winning
+  for (let cell of emptyCells) {
+    const testBoard = [...board];
+    testBoard[cell] = 'X';
+    if (checkWinner(testBoard)?.winner === 'X') {
+      return cell;
+    }
+  }
+  
+  // Prefer center, then corners, then edges
+  const priorities = [4, 0, 2, 6, 8, 1, 3, 5, 7];
+  for (let cell of priorities) {
+    if (emptyCells.includes(cell)) {
+      return cell;
+    }
+  }
+  
+  return getRandomMove(emptyCells);
+}
+
+function makeAIMove(roomId) {
+  const game = activeGames.get(roomId);
+  const bot = aiBots.get(roomId);
+  
+  if (!game || !bot || game.status !== 'playing') {
+    return;
+  }
+  
+  // Check if it's bot's turn
+  if (game.currentTurn !== bot.id) {
+    return;
+  }
+  
+  setTimeout(() => {
+    // Double-check game state before making move
+    const currentGame = activeGames.get(roomId);
+    if (!currentGame || currentGame.status !== 'playing' || currentGame.currentTurn !== bot.id) {
+      return;
+    }
+    
+    const aiMove = getAIMove(currentGame.board, bot.difficulty);
+    
+    if (aiMove !== -1) {
+      handleMove(bot.id, { roomId: roomId, index: aiMove });
+    }
+  }, AI_BOT_DELAY);
 }
 
 function checkWinner(board) {

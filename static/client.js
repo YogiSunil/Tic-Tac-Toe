@@ -22,8 +22,14 @@ class TicTacToeClient {
         this.playerInfo = document.getElementById('player-info');
         this.gameBoard = document.getElementById('game-board');
         this.playNowBtn = document.getElementById('play-now-btn');
+        this.playAIBtn = document.getElementById('play-ai-btn');
         this.spectateBtn = document.getElementById('spectate-btn');
         this.cells = document.querySelectorAll('.cell');
+        
+        // AI elements
+        this.aiDifficultySection = document.getElementById('ai-difficulty-section');
+        this.aiDifficultyBtns = document.querySelectorAll('.ai-difficulty');
+        this.cancelAIBtn = document.getElementById('cancel-ai-btn');
         
         // Private room elements
         this.createRoomBtn = document.getElementById('create-room-btn');
@@ -129,6 +135,12 @@ class TicTacToeClient {
             this.resetGame();
         });
 
+        // AI-related events
+        this.socket.on('aiOfferAvailable', (data) => {
+            this.showNotification(data.message, 'info');
+            this.showAIOfferDialog();
+        });
+
         // Error handling
         this.socket.on('moveError', (message) => {
             this.showNotification('Move error: ' + message, 'error');
@@ -170,6 +182,11 @@ class TicTacToeClient {
         // Play Now button
         this.playNowBtn.addEventListener('click', () => {
             this.joinMatchmaking();
+        });
+
+        // Play AI button
+        this.playAIBtn.addEventListener('click', () => {
+            this.showAIDifficultySelection();
         });
 
         // Spectate button
@@ -226,6 +243,19 @@ class TicTacToeClient {
 
         this.quitRoomBtn.addEventListener('click', () => {
             this.quitRoom();
+        });
+
+        // AI difficulty selection buttons
+        this.aiDifficultyBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const difficulty = btn.dataset.difficulty;
+                this.playWithAI(difficulty);
+            });
+        });
+
+        // Cancel AI selection
+        this.cancelAIBtn.addEventListener('click', () => {
+            this.hideAIDifficultySelection();
         });
     }
 
@@ -313,6 +343,7 @@ class TicTacToeClient {
         this.gameState.opponent = data.opponent;
         this.gameState.isPrivate = data.isPrivate;
         this.gameState.roomCode = data.roomCode;
+        this.gameState.isAIGame = data.isAIGame || false;
 
         // Update UI
         this.renderBoard();
@@ -389,9 +420,12 @@ class TicTacToeClient {
             this.updatePlayerInfo('Waiting for game...');
             this.playNowBtn.disabled = false;
             this.playNowBtn.textContent = 'Play Now';
+            this.playAIBtn.disabled = false;
+            this.playAIBtn.textContent = 'Play with AI';
             this.spectateBtn.disabled = false;
             this.spectateBtn.textContent = 'Spectate Random';
             this.quitRoomBtn.style.display = 'none';
+            this.hideAIDifficultySelection();
         } else if (this.gameState.gameStatus === 'spectating') {
             // Spectating mode - show quit button for spectators
             this.quitRoomBtn.style.display = 'inline-block';
@@ -400,12 +434,15 @@ class TicTacToeClient {
         } else if (this.gameState.gameStatus === 'playing') {
             const turnInfo = this.gameState.isMyTurn ? 
                 `Your turn (${this.gameState.mySymbol})` : 
-                'Opponent\'s turn';
+                (this.gameState.isAIGame ? 'AI is thinking...' : 'Opponent\'s turn');
             this.updatePlayerInfo(turnInfo);
             this.playNowBtn.disabled = true;
             this.playNowBtn.textContent = 'In Game';
+            this.playAIBtn.disabled = true;
+            this.playAIBtn.textContent = 'In Game';
             this.quitRoomBtn.style.display = 'inline-block';
             this.quitRoomBtn.textContent = 'Quit Game';
+            this.hideAIDifficultySelection();
             this.showHideChat(true);
         } else if (this.gameState.gameStatus === 'finished') {
             this.handleGameEnd();
@@ -669,7 +706,13 @@ class TicTacToeClient {
             this.playAgainBtn.style.display = 'inline-block';
             this.leaveRoomBtn.style.display = 'inline-block';
             this.playAgainBtn.disabled = false;
-            this.playAgainBtn.textContent = 'Play Again';
+            
+            // Different text for AI games
+            if (this.gameState.isAIGame) {
+                this.playAgainBtn.textContent = 'Play Again vs AI';
+            } else {
+                this.playAgainBtn.textContent = 'Play Again';
+            }
         } else {
             this.playAgainBtn.style.display = 'none';
             this.leaveRoomBtn.style.display = 'none';
@@ -680,6 +723,34 @@ class TicTacToeClient {
         this.gameResultSection.style.display = 'none';
         this.playAgainStatus.style.display = 'none';
         this.playAgainStatus.textContent = '';
+    }
+
+    // AI functionality methods
+    showAIDifficultySelection() {
+        this.aiDifficultySection.style.display = 'block';
+        this.playAIBtn.disabled = true;
+        this.playAIBtn.textContent = 'Choose Difficulty...';
+    }
+
+    hideAIDifficultySelection() {
+        this.aiDifficultySection.style.display = 'none';
+        this.playAIBtn.disabled = false;
+        this.playAIBtn.textContent = 'Play with AI';
+    }
+
+    playWithAI(difficulty) {
+        console.log(`Starting AI game with difficulty: ${difficulty}`);
+        this.socket.emit('playWithAI', { difficulty: difficulty });
+        this.hideAIDifficultySelection();
+        this.playAIBtn.disabled = true;
+        this.playAIBtn.textContent = `Starting AI (${difficulty.toUpperCase()})...`;
+        this.updatePlayerInfo(`Starting game against AI (${difficulty.toUpperCase()})`);
+    }
+
+    showAIOfferDialog() {
+        // This could be enhanced with a modal, for now just show the AI difficulty selection
+        this.showNotification('Click "Play with AI" to choose difficulty and start!', 'info');
+        this.showAIDifficultySelection();
     }
 }
 
