@@ -136,6 +136,11 @@ app.get('/api/public', (req, res) => {
   }
 });
 
+// Player Performance page - ADMIN ONLY
+app.get('/players', requireAdmin, (req, res) => {
+  res.sendFile(path.join(__dirname, 'static', 'players.html'));
+});
+
 // Health check route - ADMIN ONLY for detailed view
 app.get('/health', requireAdmin, (req, res) => {
   // Check if request comes from a browser (has Accept header with text/html)
@@ -152,6 +157,74 @@ app.get('/health', requireAdmin, (req, res) => {
     // Serve styled HTML for browser requests
     res.sendFile(path.join(__dirname, 'static', 'health.html'));
   }
+});
+
+// Player Performance API endpoint - ADMIN ONLY
+app.get('/api/players', requireAdmin, (req, res) => {
+  const rankings = getPlayerRankings();
+  
+  const playerId = req.query.playerId;
+  if (playerId) {
+    // Return specific player stats
+    const playerData = rankings.find(p => p.playerId === playerId);
+    if (playerData) {
+      res.json({
+        player: playerData,
+        totalPlayers: rankings.length,
+        betterThanPercent: rankings.length > 1 ? 
+          ((rankings.length - playerData.rank) / (rankings.length - 1)) * 100 : 100
+      });
+    } else {
+      res.status(404).json({ error: 'Player not found' });
+    }
+  } else {
+    // Return all player rankings
+    res.json({
+      rankings: rankings,
+      totalPlayers: rankings.length,
+      summary: {
+        totalGamesPlayed: rankings.reduce((sum, p) => sum + p.gamesPlayed, 0),
+        averageWinRate: rankings.length > 0 ? 
+          rankings.reduce((sum, p) => sum + p.winRate, 0) / rankings.length : 0,
+        mostActivePlayer: rankings.reduce((max, p) => 
+          p.gamesPlayed > (max?.gamesPlayed || 0) ? p : max, null),
+        topPlayer: rankings[0] || null,
+        newestPlayer: rankings.reduce((newest, p) => 
+          p.firstJoined > (newest?.firstJoined || new Date(0)) ? p : newest, null)
+      }
+    });
+  }
+});
+
+// Player Rankings Leaderboard - ADMIN ONLY  
+app.get('/api/leaderboard', requireAdmin, (req, res) => {
+  const rankings = getPlayerRankings();
+  const limit = parseInt(req.query.limit) || 10;
+  const sortBy = req.query.sortBy || 'rank'; // rank, winRate, gamesPlayed, rankPoints
+  
+  let sortedRankings = [...rankings];
+  
+  switch (sortBy) {
+    case 'winRate':
+      sortedRankings.sort((a, b) => b.winRate - a.winRate);
+      break;
+    case 'gamesPlayed':
+      sortedRankings.sort((a, b) => b.gamesPlayed - a.gamesPlayed);
+      break;
+    case 'rankPoints':
+      sortedRankings.sort((a, b) => b.rankPoints - a.rankPoints);
+      break;
+    default:
+      // Already sorted by rank
+      break;
+  }
+  
+  res.json({
+    leaderboard: sortedRankings.slice(0, limit),
+    criteria: sortBy,
+    totalPlayers: rankings.length,
+    lastUpdated: new Date().toISOString()
+  });
 });
 
 // Statistics API endpoint - ADMIN ONLY
@@ -191,6 +264,9 @@ app.get('/api/stats', requireAdmin, (req, res) => {
     });
   });
 
+  const playerRankings = getPlayerRankings().slice(0, 10); // Top 10 players
+  const totalPlayers = playerStats.size;
+  
   const statsData = {
     ...gameStats,
     activeGames: activeGames.size,
@@ -200,6 +276,15 @@ app.get('/api/stats', requireAdmin, (req, res) => {
     memoryUsage: process.memoryUsage(),
     timestamp: now.toISOString(),
     users: userStats,
+    playerPerformance: {
+      totalPlayers: totalPlayers,
+      topPlayers: playerRankings,
+      averageGamesPerPlayer: totalPlayers > 0 ? 
+        Array.from(playerStats.values()).reduce((sum, p) => sum + p.gamesPlayed, 0) / totalPlayers : 0,
+      highestRankPoints: playerRankings[0]?.rankPoints || 0,
+      bestWinRate: totalPlayers > 0 ? 
+        Math.max(...Array.from(playerStats.values()).map(p => p.winRate)) : 0
+    },
     isAdmin: true
   };
 
@@ -301,6 +386,120 @@ const gameStats = {
   peakConcurrentUsers: 0
 };
 
+// Player performance tracking
+const playerStats = new Map(); // playerId -> stats object
+
+// Player statistics helper functions
+function initializePlayerStats(playerId, playerName) {
+  if (!playerStats.has(playerId)) {
+    playerStats.set(playerId, {
+      playerId: playerId,
+      playerName: playerName,
+      gamesPlayed: 0,
+      wins: 0,
+      losses: 0,
+      draws: 0,
+      totalMoves: 0,
+      averageMovesPerGame: 0,
+      winRate: 0,
+      firstJoined: new Date(),
+      lastPlayed: new Date(),
+      longestWinStreak: 0,
+      currentWinStreak: 0,
+      fastestWin: null, // in seconds
+      longestGame: null, // in seconds
+      preferredSymbol: null, // X or O
+      opponentsDefeated: new Set(),
+      rankPoints: 1000, // ELO-style ranking system
+      gamesAgainstAI: 0,
+      winsAgainstAI: 0
+    });
+  }
+  return playerStats.get(playerId);
+}
+
+function updatePlayerStats(playerId, playerName, gameResult, gameDuration, moves, opponentId, isAIGame = false) {
+  const stats = initializePlayerStats(playerId, playerName);
+  
+  // Update basic stats
+  stats.gamesPlayed++;
+  stats.lastPlayed = new Date();
+  stats.totalMoves += moves;
+  stats.averageMovesPerGame = stats.totalMoves / stats.gamesPlayed;
+  
+  if (isAIGame) {
+    stats.gamesAgainstAI++;
+  }
+  
+  // Update game result stats
+  if (gameResult.winner === 'draw') {
+    stats.draws++;
+    stats.currentWinStreak = 0;
+  } else if (gameResult.winner === playerId) {
+    stats.wins++;
+    stats.currentWinStreak++;
+    if (stats.currentWinStreak > stats.longestWinStreak) {
+      stats.longestWinStreak = stats.currentWinStreak;
+    }
+    
+    // Update fastest win
+    if (!stats.fastestWin || gameDuration < stats.fastestWin) {
+      stats.fastestWin = gameDuration;
+    }
+    
+    // Track opponents defeated
+    if (opponentId && !isAIGame) {
+      stats.opponentsDefeated.add(opponentId);
+    }
+    
+    // Update ranking points (simple ELO-style)
+    stats.rankPoints += isAIGame ? 10 : 25;
+    
+    if (isAIGame) {
+      stats.winsAgainstAI++;
+    }
+  } else {
+    stats.losses++;
+    stats.currentWinStreak = 0;
+    // Lose fewer points for losing
+    stats.rankPoints = Math.max(100, stats.rankPoints - (isAIGame ? 5 : 15));
+  }
+  
+  // Update longest game
+  if (!stats.longestGame || gameDuration > stats.longestGame) {
+    stats.longestGame = gameDuration;
+  }
+  
+  // Calculate win rate
+  stats.winRate = (stats.wins / stats.gamesPlayed) * 100;
+  
+  return stats;
+}
+
+function getPlayerRankings() {
+  const rankings = Array.from(playerStats.values())
+    .filter(stats => stats.gamesPlayed >= 1) // Only include players who have played at least 1 game
+    .sort((a, b) => {
+      // Primary sort: rank points (descending)
+      if (b.rankPoints !== a.rankPoints) {
+        return b.rankPoints - a.rankPoints;
+      }
+      // Secondary sort: win rate (descending)
+      if (b.winRate !== a.winRate) {
+        return b.winRate - a.winRate;
+      }
+      // Tertiary sort: games played (descending)
+      return b.gamesPlayed - a.gamesPlayed;
+    });
+  
+  return rankings.map((stats, index) => ({
+    rank: index + 1,
+    ...stats,
+    opponentsDefeatedCount: stats.opponentsDefeated.size,
+    opponentsDefeated: undefined // Remove the Set for JSON serialization
+  }));
+}
+
 // Socket.IO connection handling
 io.on('connection', (socket) => {
   console.log('A user connected:', socket.id);
@@ -324,6 +523,28 @@ io.on('connection', (socket) => {
   socket.emit('connected', {
     playerId: socket.id,
     playerName: `Player${socket.id.substring(0, 4)}`
+  });
+
+  // Handle player name updates
+  socket.on('setPlayerName', (data) => {
+    const user = connectedUsers.get(socket.id);
+    if (user && data.name && data.name.trim()) {
+      const cleanName = data.name.trim().substring(0, 20); // Limit to 20 characters
+      user.name = cleanName;
+      user.lastActivity = new Date();
+      
+      socket.emit('nameUpdated', { 
+        success: true, 
+        name: cleanName,
+        message: 'Name updated successfully' 
+      });
+      console.log(`Player ${socket.id} changed name to: ${cleanName}`);
+    } else {
+      socket.emit('nameUpdated', { 
+        success: false, 
+        message: 'Invalid name provided' 
+      });
+    }
   });
 
   // Handle matchmaking
@@ -805,6 +1026,26 @@ function handleMove(socketId, moveData) {
     const gameDuration = (game.finishedAt - game.createdAt) / 1000; // seconds
     gameStats.averageGameDuration = 
       (gameStats.averageGameDuration * (gameStats.completedGames - 1) + gameDuration) / gameStats.completedGames;
+    
+    // Update player performance statistics
+    const player1Data = connectedUsers.get(game.player1);
+    const player2Data = connectedUsers.get(game.player2);
+    
+    if (player1Data && !game.isAIGame) {
+      const movesCount = game.board.flat().filter(cell => cell === 'X').length;
+      updatePlayerStats(game.player1, player1Data.name, gameResult, gameDuration, movesCount, game.player2, false);
+    }
+    
+    if (player2Data && !game.isAIGame) {
+      const movesCount = game.board.flat().filter(cell => cell === 'O').length;
+      updatePlayerStats(game.player2, player2Data.name, gameResult, gameDuration, movesCount, game.player1, false);
+    } else if (game.isAIGame && player1Data) {
+      // Handle AI game statistics for human player
+      const humanMoves = game.currentPlayerSymbol === 'X' ? 
+        game.board.flat().filter(cell => cell === 'X').length :
+        game.board.flat().filter(cell => cell === 'O').length;
+      updatePlayerStats(game.player1, player1Data.name, gameResult, gameDuration, humanMoves, 'AI', true);
+    }
   } else {
     // Switch turns
     game.currentTurn = game.currentTurn === game.player1 ? game.player2 : game.player1;
