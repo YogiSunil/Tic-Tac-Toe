@@ -1,6 +1,7 @@
 
 const express = require('express');
 const http = require('http');
+const path = require('path');
 const { Server } = require('socket.io');
 
 const app = express();
@@ -8,37 +9,216 @@ const server = http.createServer(app);
 const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 
+// Admin Configuration
+const ADMIN_PASSWORD = 'admin123'; // Change this to a secure password!
+const ADMIN_SESSION_TIMEOUT = 24 * 60 * 60 * 1000; // 24 hours
+const adminSessions = new Map(); // sessionId -> { createdAt, isAdmin: true }
+
 // AI Bot Configuration  
 const AI_BOT_DELAY = 300; // Bot thinking delay in milliseconds (very fast for testing)
 const AI_BOT_NAMES = ['AI Bot', 'Computer', 'SmartBot', 'CyberPlayer', 'AIChampion'];
 const AI_DIFFICULTY = 'medium'; // easy, medium, hard
 
-// Serve static files
+// Middleware
 app.use(express.static('static'));
+app.use(express.json());
 
-// Basic route for health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'OK', timestamp: new Date().toISOString() });
+// Admin Authentication Functions
+function generateSessionId() {
+  return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+}
+
+function isValidAdminSession(sessionId) {
+  const session = adminSessions.get(sessionId);
+  if (!session) return false;
+  
+  // Check if session expired
+  if (Date.now() - session.createdAt > ADMIN_SESSION_TIMEOUT) {
+    adminSessions.delete(sessionId);
+    return false;
+  }
+  
+  return session.isAdmin;
+}
+
+function requireAdmin(req, res, next) {
+  const sessionId = req.get('Admin-Session') || req.query.adminSession;
+  
+  if (!sessionId || !isValidAdminSession(sessionId)) {
+    // Check if it's an API request or browser request
+    const acceptHeader = req.get('Accept') || '';
+    const isApiRequest = req.query.api === 'true' || 
+                        acceptHeader.includes('application/json') ||
+                        req.get('User-Agent')?.includes('curl') ||
+                        req.get('User-Agent')?.includes('Postman');
+    
+    if (isApiRequest) {
+      return res.status(401).json({ 
+        error: 'Admin authentication required',
+        message: 'Please login as admin to access this resource'
+      });
+    } else {
+      // Redirect browser requests to admin login
+      return res.redirect('/admin?redirect=' + encodeURIComponent(req.originalUrl));
+    }
+  }
+  
+  // Add session to request for use in response
+  req.adminSession = sessionId;
+  next();
+}
+
+// Admin login endpoint
+app.post('/admin/login', (req, res) => {
+  const { password } = req.body;
+  
+  if (password === ADMIN_PASSWORD) {
+    const sessionId = generateSessionId();
+    adminSessions.set(sessionId, {
+      createdAt: Date.now(),
+      isAdmin: true
+    });
+    
+    res.json({
+      success: true,
+      sessionId: sessionId,
+      message: 'Admin login successful',
+      expiresIn: ADMIN_SESSION_TIMEOUT
+    });
+  } else {
+    res.status(401).json({
+      success: false,
+      error: 'Invalid admin password'
+    });
+  }
 });
 
-// Statistics API endpoint
-app.get('/api/stats', (req, res) => {
+// Admin logout endpoint
+app.post('/admin/logout', (req, res) => {
+  const sessionId = req.get('Admin-Session') || req.body.sessionId;
+  if (sessionId) {
+    adminSessions.delete(sessionId);
+  }
+  res.json({ success: true, message: 'Logged out successfully' });
+});
+
+// Admin login page
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'static', 'admin.html'));
+});
+
+// Public API endpoint for basic server info (no authentication required)
+app.get('/api/public', (req, res) => {
   const now = new Date();
   const uptime = Math.floor((now - gameStats.serverStartTime) / 1000);
   
-  res.json({
+  // Check if it's an API request or browser request
+  const acceptHeader = req.get('Accept') || '';
+  const isApiRequest = req.query.api === 'true' || 
+                      acceptHeader.includes('application/json') ||
+                      req.get('User-Agent')?.includes('curl') ||
+                      req.get('User-Agent')?.includes('Postman');
+  
+  const publicData = {
+    serverStatus: 'online',
+    totalGames: gameStats.totalGames,
+    activeGames: activeGames.size,
+    connectedPlayers: connectedUsers.size,
+    serverUptime: uptime,
+    timestamp: now.toISOString(),
+    message: 'For detailed statistics, admin access is required'
+  };
+
+  if (isApiRequest) {
+    res.json(publicData);
+  } else {
+    res.sendFile(path.join(__dirname, 'static', 'public-stats.html'));
+  }
+});
+
+// Health check route - ADMIN ONLY for detailed view
+app.get('/health', requireAdmin, (req, res) => {
+  // Check if request comes from a browser (has Accept header with text/html)
+  const acceptHeader = req.get('Accept') || '';
+  const isApiRequest = req.query.api === 'true' || 
+                      acceptHeader.includes('application/json') ||
+                      req.get('User-Agent')?.includes('curl') ||
+                      req.get('User-Agent')?.includes('Postman');
+  
+  if (isApiRequest) {
+    // Return JSON for API calls
+    res.json({ status: 'OK', timestamp: new Date().toISOString() });
+  } else {
+    // Serve styled HTML for browser requests
+    res.sendFile(path.join(__dirname, 'static', 'health.html'));
+  }
+});
+
+// Statistics API endpoint - ADMIN ONLY
+app.get('/api/stats', requireAdmin, (req, res) => {
+  const now = new Date();
+  const uptime = Math.floor((now - gameStats.serverStartTime) / 1000);
+  
+  // Since this endpoint requires admin auth, provide full data
+  const userStats = {
+    total: connectedUsers.size,
+    waiting: waitingPlayers.length,
+    playing: 0,
+    spectating: 0,
+    users: []
+  };
+
+  // Calculate user statuses and collect user list
+  connectedUsers.forEach((user, socketId) => {
+    const isPlaying = Array.from(activeGames.values()).some(game => 
+      game.player1 === socketId || game.player2 === socketId
+    );
+    
+    if (isPlaying) {
+      userStats.playing++;
+    } else if (user.roomId && !waitingPlayers.includes(socketId)) {
+      userStats.spectating++;
+    }
+
+    // Add detailed user info
+    userStats.users.push({
+      id: socketId.substring(0, 8),
+      name: user.name,
+      status: isPlaying ? 'playing' : waitingPlayers.includes(socketId) ? 'waiting' : 
+              user.roomId ? 'spectating' : 'idle',
+      sessionDuration: Math.floor((now - user.connectTime) / 1000),
+      lastActivity: Math.floor((now - user.lastActivity) / 1000)
+    });
+  });
+
+  const statsData = {
     ...gameStats,
     activeGames: activeGames.size,
     connectedUsers: connectedUsers.size,
     waitingPlayers: waitingPlayers.length,
     serverUptime: uptime,
     memoryUsage: process.memoryUsage(),
-    timestamp: now.toISOString()
-  });
+    timestamp: now.toISOString(),
+    users: userStats,
+    isAdmin: true
+  };
+
+  // Check if request comes from a browser or is an API request
+  const acceptHeader = req.get('Accept') || '';
+  const isApiRequest = req.query.api === 'true' || 
+                      acceptHeader.includes('application/json') ||
+                      req.get('User-Agent')?.includes('curl') ||
+                      req.get('User-Agent')?.includes('Postman');
+  
+  if (isApiRequest) {
+    res.json(statsData);
+  } else {
+    res.sendFile(path.join(__dirname, 'static', 'stats.html'));
+  }
 });
 
-// Active games API endpoint
-app.get('/api/games', (req, res) => {
+// Active games API endpoint - ADMIN ONLY
+app.get('/api/games', requireAdmin, (req, res) => {
   const games = Array.from(activeGames.entries()).map(([roomId, game]) => {
     const player1Name = connectedUsers.get(game.player1)?.name || 'Unknown';
     const player2Name = connectedUsers.get(game.player2)?.name || 'Unknown';
@@ -54,30 +234,57 @@ app.get('/api/games', (req, res) => {
         Math.floor((new Date() - game.createdAt) / 1000)
     };
   });
+
+  // Check if request comes from a browser or is an API request
+  const acceptHeader = req.get('Accept') || '';
+  const isApiRequest = req.query.api === 'true' || 
+                      acceptHeader.includes('application/json') ||
+                      req.get('User-Agent')?.includes('curl') ||
+                      req.get('User-Agent')?.includes('Postman');
   
-  res.json(games);
+  if (isApiRequest) {
+    res.json(games);
+  } else {
+    res.sendFile(path.join(__dirname, 'static', 'games.html'));
+  }
 });
 
-// Performance monitoring endpoint
-app.get('/api/performance', (req, res) => {
+// Performance monitoring endpoint - ADMIN ONLY
+app.get('/api/performance', requireAdmin, (req, res) => {
   const memUsage = process.memoryUsage();
   const cpuUsage = process.cpuUsage();
   
-  res.json({
+  const performanceData = {
     memory: {
-      rss: Math.round(memUsage.rss / 1024 / 1024) + ' MB',
-      heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024) + ' MB',
-      heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024) + ' MB',
-      external: Math.round(memUsage.external / 1024 / 1024) + ' MB'
+      rss: memUsage.rss,
+      heapTotal: memUsage.heapTotal,
+      heapUsed: memUsage.heapUsed,
+      external: memUsage.external
     },
     cpu: {
       user: cpuUsage.user,
       system: cpuUsage.system
     },
     uptime: Math.floor(process.uptime()),
+    connections: connectedUsers.size,
     timestamp: new Date().toISOString()
-  });
+  };
+
+  // Check if request comes from a browser or is an API request
+  const acceptHeader = req.get('Accept') || '';
+  const isApiRequest = req.query.api === 'true' || 
+                      acceptHeader.includes('application/json') ||
+                      req.get('User-Agent')?.includes('curl') ||
+                      req.get('User-Agent')?.includes('Postman');
+  
+  if (isApiRequest) {
+    res.json(performanceData);
+  } else {
+    res.sendFile(path.join(__dirname, 'static', 'performance.html'));
+  }
 });
+
+// Note: Dashboard routes removed - main API routes now serve styled HTML by default
 
 // Game state management
 const waitingPlayers = [];
