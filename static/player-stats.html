@@ -326,6 +326,31 @@
             transform: translateY(-2px);
         }
 
+        .floating-back-btn {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: linear-gradient(45deg, #4CAF50, #45a049);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 25px;
+            text-decoration: none;
+            font-weight: bold;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            transition: all 0.3s ease;
+            z-index: 1000;
+            display: none;
+        }
+
+        .floating-back-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.4);
+        }
+
+        .floating-back-btn.show {
+            display: block;
+        }
+
         .help-text {
             text-align: center;
             opacity: 0.8;
@@ -358,6 +383,8 @@
     </style>
 </head>
 <body>
+    <a href="/" class="floating-back-btn" id="floatingBackBtn">← Back to Game</a>
+    
     <div class="container">
         <div class="header">
             <h1>🏆 My Performance</h1>
@@ -400,7 +427,7 @@
         </div>
 
         <div class="navigation">
-            <a href="/" class="nav-link">🎮 Play Game</a>
+            <a href="/" class="nav-link" style="background: linear-gradient(45deg, #4CAF50, #45a049); font-weight: bold;">🎮 Back to Game</a>
             <a href="/api/public" class="nav-link">📊 Server Stats</a>
             <a href="#" class="nav-link" onclick="showHelp()">❓ How to Find Player ID</a>
         </div>
@@ -452,7 +479,7 @@
                     window.history.pushState({playerId}, '', newUrl);
                 }
 
-                // Hide the lookup form after successful load
+                // Keep lookup form hidden for auto-loaded stats
                 if (isAutoLoad()) {
                     document.getElementById('playerLookup').style.display = 'none';
                 }
@@ -471,8 +498,24 @@
                 `;
                 document.getElementById(errorContainer).style.display = 'block';
                 
-                // Show the lookup form again if auto-load failed
+                // For auto-load, show a "Play First Game" message instead of the lookup form
                 if (isAutoLoad()) {
+                    setTimeout(() => {
+                        document.getElementById('loadingSection').innerHTML = `
+                            <div style="text-align: center; padding: 40px;">
+                                <div style="font-size: 3rem; margin-bottom: 20px;">🎮</div>
+                                <h2 style="margin-bottom: 15px;">Ready to Start Your Journey?</h2>
+                                <p style="margin-bottom: 25px; opacity: 0.8;">
+                                    You haven't played any games yet! Play your first game to start building your statistics.
+                                </p>
+                                <a href="/" class="btn btn-primary" style="padding: 15px 30px; font-size: 16px;">
+                                    🚀 Play Your First Game
+                                </a>
+                            </div>
+                        `;
+                    }, 2000);
+                } else {
+                    // For manual access, show the lookup form after a delay
                     setTimeout(() => {
                         document.getElementById('playerLookup').style.display = 'block';
                         document.getElementById('loadingSection').style.display = 'none';
@@ -719,19 +762,24 @@ Note: You need to have played at least one game to have statistics!`);
             const playerId = getPlayerIdFromUrl();
             const autoLoad = isAutoLoad();
             
-            if (playerId) {
+            if (playerId && autoLoad) {
+                // Completely automatic experience - hide everything and load directly
                 document.getElementById('playerIdInput').value = playerId;
+                document.getElementById('playerLookup').style.display = 'none';
+                document.getElementById('loadingSection').style.display = 'block';
                 
-                if (autoLoad) {
-                    // Hide the lookup form and show loading
-                    document.getElementById('playerLookup').style.display = 'none';
-                    document.getElementById('loadingSection').style.display = 'block';
-                    
-                    // Update title to be more personal
-                    document.querySelector('.header h1').textContent = '🏆 Your Performance Dashboard';
-                    document.querySelector('.header p').textContent = 'Your personal Tic-Tac-Toe statistics and ranking';
-                }
+                // Update title to be more personal
+                document.querySelector('.header h1').textContent = '🏆 Your Performance Dashboard';
+                document.querySelector('.header p').textContent = 'Your personal Tic-Tac-Toe statistics and ranking';
                 
+                // Show the floating back button
+                document.getElementById('floatingBackBtn').classList.add('show');
+                
+                // Auto-load stats immediately
+                loadPlayerStats();
+            } else if (playerId) {
+                // Manual access - pre-fill the ID but show the form
+                document.getElementById('playerIdInput').value = playerId;
                 loadPlayerStats();
             }
         });

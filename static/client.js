@@ -11,9 +11,59 @@ class TicTacToeClient {
         };
         this.previousBoard = Array(9).fill(null);
         
+        // Initialize persistent player identity
+        this.initializePlayerIdentity();
+        
         this.initializeElements();
         this.setupSocketListeners();
         this.setupEventListeners();
+        
+        // Update UI with persistent identity
+        this.updatePlayerInfo();
+    }
+    
+    initializePlayerIdentity() {
+        // Get or create persistent player ID and name
+        let playerId = localStorage.getItem('tictactoe_player_id');
+        let playerName = localStorage.getItem('tictactoe_player_name');
+        
+        if (!playerId) {
+            // Generate a unique player ID
+            playerId = 'Player' + Math.random().toString(36).substr(2, 8);
+            localStorage.setItem('tictactoe_player_id', playerId);
+        }
+        
+        if (!playerName) {
+            // Set default name same as ID, user can change it later
+            playerName = playerId;
+            localStorage.setItem('tictactoe_player_name', playerName);
+        }
+        
+        this.playerId = playerId;
+        this.playerName = playerName;
+    }
+    
+    updatePlayerInfo() {
+        if (this.playerInfo) {
+            this.playerInfo.textContent = `${this.playerName} (${this.playerId})`;
+        }
+        if (this.connectionStatus) {
+            this.connectionStatus.textContent = 'Connected';
+            this.connectionStatus.style.color = '#4CAF50';
+        }
+    }
+    
+    changePlayerName() {
+        const newName = prompt('Enter your new player name:', this.playerName);
+        if (newName && newName.trim() && newName.trim() !== this.playerName) {
+            const cleanName = newName.trim().substring(0, 20);
+            this.playerName = cleanName;
+            localStorage.setItem('tictactoe_player_name', cleanName);
+            
+            // Send updated name to server
+            this.socket.emit('setPlayerName', { name: cleanName });
+            this.updatePlayerInfo();
+        }
     }
 
     initializeElements() {
@@ -151,10 +201,18 @@ class TicTacToeClient {
         });
 
         // Connection events
+        this.socket.on('connect', () => {
+            // Send our persistent identity to the server
+            this.socket.emit('setPlayerIdentity', {
+                playerId: this.playerId,
+                playerName: this.playerName
+            });
+        });
+        
         this.socket.on('connected', (data) => {
             console.log('Connected with player ID:', data.playerId);
-            this.playerId = data.playerId;
-            this.playerName = data.playerName;
+            // Keep our persistent identity, don't override with server-generated ones
+            this.updatePlayerInfo();
         });
 
         this.socket.on('reconnectSuccess', (message) => {
@@ -757,10 +815,10 @@ class TicTacToeClient {
 // Global function to view player stats
 function viewMyStats() {
     if (window.game && window.game.playerId) {
-        // Extract just the ID part from the player name/ID
+        // Use the persistent player ID
         const playerId = window.game.playerId;
         const url = `/my-stats?playerId=${encodeURIComponent(playerId)}&auto=true`;
-        window.open(url, '_blank');
+        window.location.href = url;
     } else {
         alert('Please connect to the game first to view your stats!');
     }

@@ -109,9 +109,11 @@ app.get('/admin', (req, res) => {
 
 // Public Player Stats API endpoint - No authentication required
 app.get('/api/player-stats', (req, res) => {
-  const playerId = req.query.playerId;
+  let playerId = req.query.playerId;
   
+  // If no playerId provided, try to get from session or connected users
   if (!playerId) {
+    // For now, we'll still require playerId but in the future we could use sessions
     return res.status(400).json({ 
       error: 'Player ID is required',
       message: 'Please provide a playerId parameter'
@@ -125,9 +127,10 @@ app.get('/api/player-stats', (req, res) => {
   let playerName = `Player${playerId.substring(playerId.length - 4)}`;
   
   if (!playerData) {
-    // Check if player is currently connected
+    // Check if player is currently connected using persistent ID
     const connectedPlayer = Array.from(connectedUsers.values()).find(user => 
-      user.id === playerId || user.name.includes(playerId.substring(playerId.length - 4))
+      user.persistentId === playerId || user.id === playerId || 
+      user.name.includes(playerId.substring(Math.max(0, playerId.length - 4)))
     );
     
     if (connectedPlayer) {
@@ -642,10 +645,11 @@ function getPlayerRankings() {
 io.on('connection', (socket) => {
   console.log('A user connected:', socket.id);
   
-  // Initialize user
+  // Initialize user with temporary data (will be updated when client sends identity)
   connectedUsers.set(socket.id, {
     id: socket.id,
     name: `Player${socket.id.substring(0, 4)}`,
+    persistentId: null, // Will be set by client
     status: 'connected',
     roomId: null,
     lastActivity: new Date(),
@@ -657,10 +661,32 @@ io.on('connection', (socket) => {
     gameStats.peakConcurrentUsers = connectedUsers.size;
   }
 
-  // Send initial connection data
+  // Send initial connection confirmation
   socket.emit('connected', {
-    playerId: socket.id,
-    playerName: `Player${socket.id.substring(0, 4)}`
+    socketId: socket.id,
+    message: 'Connected successfully'
+  });
+
+  // Handle persistent player identity
+  socket.on('setPlayerIdentity', (data) => {
+    const user = connectedUsers.get(socket.id);
+    if (user && data.playerId && data.playerName) {
+      const cleanName = data.playerName.trim().substring(0, 20);
+      const cleanId = data.playerId.trim().substring(0, 20);
+      
+      user.name = cleanName;
+      user.persistentId = cleanId;
+      user.lastActivity = new Date();
+      
+      console.log(`Player connected with persistent ID: ${cleanId}, Name: ${cleanName}`);
+      
+      socket.emit('identityConfirmed', { 
+        success: true, 
+        playerId: cleanId,
+        playerName: cleanName,
+        message: 'Identity set successfully' 
+      });
+    }
   });
 
   // Handle player name updates
@@ -676,7 +702,7 @@ io.on('connection', (socket) => {
         name: cleanName,
         message: 'Name updated successfully' 
       });
-      console.log(`Player ${socket.id} changed name to: ${cleanName}`);
+      console.log(`Player ${user.persistentId || socket.id} changed name to: ${cleanName}`);
     } else {
       socket.emit('nameUpdated', { 
         success: false, 
@@ -1165,24 +1191,29 @@ function handleMove(socketId, moveData) {
     gameStats.averageGameDuration = 
       (gameStats.averageGameDuration * (gameStats.completedGames - 1) + gameDuration) / gameStats.completedGames;
     
-    // Update player performance statistics
+    // Update player performance statistics using persistent IDs
     const player1Data = connectedUsers.get(game.player1);
     const player2Data = connectedUsers.get(game.player2);
     
     if (player1Data && !game.isAIGame) {
       const movesCount = game.board.flat().filter(cell => cell === 'X').length;
-      updatePlayerStats(game.player1, player1Data.name, gameResult, gameDuration, movesCount, game.player2, false);
+      const player1Id = player1Data.persistentId || game.player1;
+      const player2Id = player2Data?.persistentId || game.player2;
+      updatePlayerStats(player1Id, player1Data.name, gameResult, gameDuration, movesCount, player2Id, false);
     }
     
     if (player2Data && !game.isAIGame) {
       const movesCount = game.board.flat().filter(cell => cell === 'O').length;
-      updatePlayerStats(game.player2, player2Data.name, gameResult, gameDuration, movesCount, game.player1, false);
+      const player1Id = player1Data?.persistentId || game.player1;
+      const player2Id = player2Data.persistentId || game.player2;
+      updatePlayerStats(player2Id, player2Data.name, gameResult, gameDuration, movesCount, player1Id, false);
     } else if (game.isAIGame && player1Data) {
       // Handle AI game statistics for human player
       const humanMoves = game.currentPlayerSymbol === 'X' ? 
         game.board.flat().filter(cell => cell === 'X').length :
         game.board.flat().filter(cell => cell === 'O').length;
-      updatePlayerStats(game.player1, player1Data.name, gameResult, gameDuration, humanMoves, 'AI', true);
+      const player1Id = player1Data.persistentId || game.player1;
+      updatePlayerStats(player1Id, player1Data.name, gameResult, gameDuration, humanMoves, 'AI', true);
     }
   } else {
     // Switch turns
