@@ -1,33 +1,37 @@
-# 🎮 Tic-Tac-Toe Multiplayer with Socket.IO
+# 🎮 Advanced Tic-Tac-Toe Multiplayer Platform
 
-A real-time multiplayer Tic-Tac-Toe game built with **Node.js**, **Express**, and **Socket.IO** featuring matchmaking, spectator mode, and live chat.
+A sophisticated real-time multiplayer Tic-Tac-Toe gaming platform featuring comprehensive player analytics, AI opponents, admin monitoring, and seamless gameplay experience built with modern web technologies.
 
-## ✨ Features
+## ✨ Key Features
 
-### 🎯 Core Gameplay
-- **Real-time multiplayer** gaming
-- **Automatic matchmaking** system
-- **Turn-based gameplay** with validation
-- **Win/Draw detection** with instant results
-- **Game state synchronization** across all clients
+### 🎯 **Core Gameplay**
+- **Real-time Multiplayer**: Instant gameplay with Socket.IO WebSocket connections
+- **AI Opponents**: Three difficulty levels (Easy, Medium, Hard) with intelligent algorithms
+- **Private Rooms**: Custom room codes for playing with friends
+- **Spectator Mode**: Watch live games with real-time updates
+- **Play Again System**: Seamless rematch functionality
 
-### 👥 Social Features
-- **Live chat** during games
-- **Spectator mode** to watch ongoing games
-- **Random spectating** to join any active game
-- **Player disconnection** handling
+### � **Player Performance System**
+- **Persistent Player Identity**: Consistent usernames across sessions using localStorage
+- **Comprehensive Statistics**: Games played, wins, losses, draws, win rates
+- **Global Rankings**: ELO-style ranking system with leaderboards
+- **Performance Metrics**: Win streaks, fastest wins, average moves per game
+- **AI Game Tracking**: Separate statistics for human vs AI games
+- **Personal Dashboard**: Individual player statistics accessible via "My Performance"
 
-### 📊 Analytics & Monitoring
-- **Game statistics** tracking
-- **Live game monitoring** 
-- **REST API endpoints** for stats
-- **Connection status** indicators
+### � **Administrative Features**
+- **Secure Admin Panel**: Password-protected administrative interface
+- **Real-time Monitoring**: Live server statistics and active games tracking
+- **Player Analytics**: Detailed player performance and ranking systems
+- **System Health**: Memory usage, uptime, and performance metrics
+- **Session Management**: Persistent admin sessions across dashboard pages
 
-### 💻 Technical Features
-- **Responsive design** for all devices
-- **Modern UI/UX** with animations
-- **Error handling** and validation
-- **Clean code architecture**
+### 🎨 **User Experience**
+- **Responsive Design**: Works seamlessly on desktop and mobile devices
+- **Modern UI**: Gradient backgrounds, smooth animations, and intuitive interface
+- **Automatic Player Detection**: No manual ID entry required
+- **Same-tab Navigation**: Seamless transitions between game and statistics
+- **Visual Feedback**: Real-time game state updates and winner animations
 
 ## 🚀 Quick Start
 
@@ -61,23 +65,48 @@ A real-time multiplayer Tic-Tac-Toe game built with **Node.js**, **Express**, an
 ## 🎮 How to Play
 
 ### For Players
-1. **Join the Game**: Click "Play Now" to enter matchmaking queue
-2. **Wait for Opponent**: The system will automatically match you with another player
-3. **Play Your Turn**: Click on empty cells when it's your turn
-4. **Chat**: Use the chat feature to communicate during the game
-5. **Play Again**: After a game ends, click "Play Again" to re-enter the queue
+1. **Enter Your Name**: Type a username when you first visit the site (automatically saved)
+2. **Join the Game**: Click "Play Now" to enter matchmaking queue
+3. **Wait for Opponent**: The system will automatically match you with another player or AI
+4. **Play Your Turn**: Click on empty cells when it's your turn (X or O)
+5. **View Performance**: Click "My Performance" to see your statistics and ranking
+6. **Play Again**: After a game ends, click "Play Again" to re-enter the queue
 
 ### For Spectators
 1. **Watch Games**: Click "Spectate Random" to watch a live game
 2. **Switch Games**: Use the spectate button to join different games
 3. **No Interaction**: Spectators can watch but cannot make moves
 
+### For Administrators
+1. **Access Admin Panel**: Navigate to `http://localhost:3000/admin`
+2. **Login**: Use password `admin123` to access the dashboard
+3. **Monitor System**: View real-time server statistics and active games
+4. **Player Analytics**: Access detailed player performance and rankings
+5. **System Health**: Monitor memory usage, uptime, and performance metrics
+
+### Player Performance System
+1. **Automatic Tracking**: All games are tracked automatically with persistent player identity
+2. **View Statistics**: Click "My Performance" to see:
+   - Games played, wins, losses, draws
+   - Win percentage and current ranking
+   - Performance against human players vs AI
+   - Win streaks and detailed game history
+3. **Global Leaderboard**: See your rank among all players
+4. **Persistent Identity**: Your username and stats are saved across browser sessions
+
 ## 📡 API Endpoints
 
-### REST API
-- `GET /health` - Server health check
-- `GET /api/stats` - Game statistics
-- `GET /api/games` - List of active games
+### Public REST API
+- `GET /health` - Server health check and status
+- `GET /api/stats` - Global game statistics and server metrics
+- `GET /api/games` - List of active games and rooms
+- `GET /api/player/:playerName/stats` - Individual player statistics
+- `GET /api/leaderboard` - Global player rankings and leaderboard
+
+### Admin REST API
+- `GET /admin` - Admin dashboard (requires password: `admin123`)
+- `GET /admin/api/stats` - Detailed administrative statistics
+- `GET /admin/api/players` - All player data and analytics
 
 ### Socket.IO Events
 
@@ -142,20 +171,45 @@ static/
 PORT=3000              # Server port (default: 3000)
 ```
 
+### Admin Configuration
+- **Admin Password**: `admin123` (hardcoded in app.js)
+- **Admin Panel URL**: `http://localhost:3000/admin`
+- **Session Duration**: Persistent across dashboard pages
+- **Access Level**: Full system monitoring and player analytics
+
 ### Customization Options
-- Modify `PORT` in `app.js` for different server port
-- Update styling in `static/style.css`
-- Adjust game logic in server-side functions
-- Customize client behavior in `static/client.js`
+- **Server Port**: Modify `PORT` in `app.js` for different server port
+- **Admin Password**: Change the hardcoded password in the admin route handler
+- **Player Stats**: Adjust ranking algorithm in `updatePlayerStats()` function
+- **UI Styling**: Update styling in `static/style.css`
+- **Game Logic**: Adjust game rules and validation in server-side functions
+- **Client Behavior**: Customize interactions in `static/client.js`
 
 ## 📈 Statistics Tracked
 
-- **Total Games**: All games ever created
-- **Active Games**: Currently running games
-- **Completed Games**: Finished games count
-- **Total Moves**: All moves made across games
-- **Connected Users**: Current online users
+### Server Statistics
+- **Total Games**: All games ever created across all sessions
+- **Active Games**: Currently running games and spectators
+- **Completed Games**: Finished games with results
+- **Total Moves**: All moves made across all games
+- **Connected Users**: Current online players and spectators
 - **Waiting Players**: Players in matchmaking queue
+- **Server Uptime**: Total server runtime and performance metrics
+
+### Player Statistics (Individual)
+- **Games Played**: Total number of games participated in
+- **Wins/Losses/Draws**: Complete game result breakdown
+- **Win Percentage**: Calculated success rate
+- **Current Ranking**: Position among all registered players
+- **Points System**: ELO-style ranking with dynamic scoring
+- **Game History**: Detailed record of recent games
+- **Performance Trends**: Win streaks and statistical analysis
+
+### Leaderboard System
+- **Global Rankings**: All players ranked by performance
+- **Top Players**: Highlighted best performers
+- **Recent Activity**: Latest player achievements
+- **Statistical Analysis**: Comprehensive performance metrics
 
 ## 🛠️ Development
 
